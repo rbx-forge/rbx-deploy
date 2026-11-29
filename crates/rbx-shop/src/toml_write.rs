@@ -241,6 +241,7 @@ fn write_pass(t: &mut Table, cfg: &PassConfig) {
     set_opt_path(t, "icon", cfg.icon.as_deref());
     set_bool(t, "for_sale", cfg.for_sale, true);
     set_opt_bool(t, "managed_pricing", cfg.managed_pricing);
+    set_opt_bool(t, "trial", cfg.trial);
     set_bool(t, "create_gift", cfg.create_gift, false);
     set_opt_str(t, "path", cfg.path.as_deref());
 }
@@ -272,6 +273,7 @@ fn write_pass_overlay(t: &mut Table, ov: &PassOverlay) {
     set_opt_path(t, "icon", ov.icon.as_deref());
     set_opt_bool(t, "for_sale", ov.for_sale);
     set_opt_bool(t, "managed_pricing", ov.managed_pricing);
+    set_opt_bool(t, "trial", ov.trial);
     set_opt_bool(t, "create_gift", ov.create_gift);
     set_opt_str(t, "path", ov.path.as_deref());
 }

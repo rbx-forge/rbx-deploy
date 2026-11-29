@@ -30,6 +30,7 @@ pub(crate) fn pass_lock(pass: &GamePass, id: u64, prior: Option<&PassLock>) -> P
         // The measured value: a config that declares no `managed_pricing`
         // raises no diff, so there is nothing to go phantom.
         managed_pricing: pass.is_managed_pricing_enabled,
+        trial: pass.is_trial_enabled,
     }
 }
 
@@ -87,6 +88,7 @@ mod tests {
             icon_hash: None,
             for_sale: true,
             managed_pricing: Some(false),
+            trial: Some(false),
         }
     }
 
@@ -145,5 +147,17 @@ mod tests {
             99
         );
         assert_eq!(product_lock(&listed, 2, None).price, 0);
+    }
+
+    /// Roblox's name for it, which a fixture spelling it otherwise would
+    /// still pass while every listed pass read as "never recorded".
+    #[test]
+    fn the_trial_is_read_from_the_listing() {
+        let listed = pass(json!({ "gamePassId": 1, "name": "VIP", "isTrialEnabled": true }));
+        assert_eq!(pass_lock(&listed, 1, None).trial, Some(true));
+        assert_eq!(
+            pass_lock(&pass(json!({ "gamePassId": 1 })), 1, None).trial,
+            None
+        );
     }
 }

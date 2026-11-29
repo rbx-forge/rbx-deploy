@@ -36,6 +36,7 @@ fn pass_cfg(path: Option<&str>, create_gift: bool) -> PassConfig {
         icon: None,
         for_sale: true,
         managed_pricing: None,
+        trial: None,
         create_gift,
         path: path.map(str::to_string),
     }
@@ -74,6 +75,7 @@ fn pass_lock(id: u64, name: &str) -> PassLock {
         icon_hash: None,
         for_sale: true,
         managed_pricing: None,
+        trial: None,
     }
 }
 

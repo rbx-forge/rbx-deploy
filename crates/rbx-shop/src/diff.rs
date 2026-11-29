@@ -282,18 +282,23 @@ fn bool_change(field: &str, cfg: bool, lock: bool, out: &mut Vec<FieldChange>) {
     }
 }
 
-/// `managed_pricing`, which is tri-state on both sides.
+/// `managed_pricing` or `trial`, which are tri-state on both sides.
 ///
 /// A config that says nothing enforces nothing, so it never reports a change
 /// however the lockfile reads: Roblox turns managed pricing on by itself, and
 /// a diff on an unstated field would offer to undo that on every run. Once
 /// the config does state an intent, a lockfile that never recorded the field
 /// counts as not matching it, so the first sync writes it.
-fn managed_pricing_change(cfg: Option<bool>, lock: Option<bool>, out: &mut Vec<FieldChange>) {
+fn tri_state_change(
+    field: &str,
+    cfg: Option<bool>,
+    lock: Option<bool>,
+    out: &mut Vec<FieldChange>,
+) {
     let Some(want) = cfg else { return };
     if lock != Some(want) {
         out.push(FieldChange::new(
-            "managed_pricing",
+            field,
             match lock {
                 Some(v) => v.to_string(),
                 None => "unset".to_string(),
@@ -343,7 +348,13 @@ impl Diffable for PassKind {
         }
         description_change(cfg.description.as_deref(), lock.description.as_deref(), out);
         bool_change("for_sale", cfg.for_sale, lock.for_sale, out);
-        managed_pricing_change(cfg.managed_pricing, lock.managed_pricing, out);
+        tri_state_change(
+            "managed_pricing",
+            cfg.managed_pricing,
+            lock.managed_pricing,
+            out,
+        );
+        tri_state_change("trial", cfg.trial, lock.trial, out);
     }
 }
 
@@ -401,6 +412,11 @@ impl Diffable for ProductKind {
         }
         description_change(cfg.description.as_deref(), lock.description.as_deref(), out);
         bool_change("for_sale", cfg.for_sale, lock.for_sale, out);
-        managed_pricing_change(cfg.managed_pricing, lock.managed_pricing, out);
+        tri_state_change(
+            "managed_pricing",
+            cfg.managed_pricing,
+            lock.managed_pricing,
+            out,
+        );
     }
 }

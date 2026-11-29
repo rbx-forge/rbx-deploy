@@ -18,6 +18,7 @@ fn pass(id: u64, name: &str) -> PassLock {
         icon_hash: None,
         for_sale: true,
         managed_pricing: None,
+        trial: None,
     }
 }
 

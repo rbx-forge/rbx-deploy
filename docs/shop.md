@@ -86,6 +86,17 @@ Precedence: `[settings]`, then the item, then its env overlay. Gift twins inheri
 
 Whether an item is under price optimization or keeps your price is set per item in the Creator Hub, not through the API. `rbx shop list passes --json` reports it: `UserFixedPrice` in `pricing_features` means your price was kept. A developer product also needs scripted prices and `GetUsersPriceLevelsAsync` in the game for managed pricing to apply.
 
+## Trials
+
+| In the file | What `sync` sends |
+| --- | --- |
+| nothing | nothing: Roblox's setting stays |
+| `trial = true` / `false` | free trials of the pass on or off |
+
+Game passes only: developer products have no trials. Roblox creates passes with trials off, offers one trial per player per pass, lasting one session, and only while the pass is on sale. `trial = true` on a pass with `for_sale = false` is still sent, and `sync` and `check` print a warning for it. `[settings]` takes a `default_trial` with the same precedence as `default_managed_pricing`.
+
+Game code sees a trial as a purchase: `PromptGamePassPurchaseFinished` fires with `purchaseSuccess` true when a trial starts, and `UserOwnsGamePassAsync` returns true while it lasts. `MarketplaceService:GetPassOwnershipAsync` tells a player who owns the pass from one on an active trial, so code that grants something permanent should ask it.
+
 ## Duplicate names
 
 Roblox allows two passes with the same name, and `init --from-remote` and `pull` key new resources by name. On a terminal, you are asked for a key for the second one (empty skips it). Without a terminal, it is skipped and the fix is printed:
@@ -140,7 +151,7 @@ Every env is planned before the first one is written, and one confirmation cover
 
 What the plan compares the config with:
 
-- **Roblox**, for the name, description, price, `for_sale`, `enabled` and `managed_pricing` of every resource the lockfile tracks. The lockfile ties each key to a Roblox id, so a resource renamed on Roblox stays under its key.
+- **Roblox**, for the name, description, price, `for_sale`, `enabled`, `managed_pricing` and `trial` of every resource the lockfile tracks. The lockfile ties each key to a Roblox id, so a resource renamed on Roblox stays under its key.
 - **The lockfile**, for icons, by content hash, and for the price of an item off sale when the listing leaves it out.
 
 A resource made by hand on Roblox, which no lockfile entry tracks, is never touched: `rbx shop pull` adopts it. A resource the lockfile tracks and Roblox does not list keeps its entry and is named, so it is never created a second time.
@@ -242,6 +253,7 @@ What Roblox has, for one env.
 | `resources[].enabled` | boolean | Badges |
 | `resources[].icon_asset_id` | string | |
 | `resources[].managed_pricing`, `.pricing_features` | boolean, string[] | As Roblox reports them |
+| `resources[].trial` | boolean | Passes, as Roblox reports it |
 
 ### rbx shop show
 
@@ -278,6 +290,7 @@ rbx shop show --flat           # one list with a type column
 | `*.price` | integer | Absent on a free pass |
 | `*.for_sale`, `*.create_gift`, `badges.*.enabled` | boolean | Always present |
 | `*.managed_pricing` | boolean | Absent when the file says nothing, which is not `false` |
+| `passes.*.trial` | boolean | The same |
 | `*.description`, `*.icon`, `*.path` | string | Absent if unset |
 
 `--json` cannot be combined with `--sort` or `--flat`. Whether the declared and remote sides agree is [`rbx check`](check.md).

@@ -284,6 +284,11 @@ async fn plan_env(
     for message in &plan.undeclared {
         println!("{} {}", "!".yellow(), message);
     }
+    if syncing.contains(&ResourceKind::Pass) {
+        for message in resources.trial_warnings() {
+            eprintln!("{} {message}", "warning:".yellow().bold());
+        }
+    }
     for line in &gone {
         println!("{} {line}. Its entry is kept as recorded.", "!".yellow());
     }
@@ -733,6 +738,7 @@ impl Appliable for PassKind {
                 icon,
                 cfg.for_sale,
                 Pricing::from_config(cfg.managed_pricing),
+                cfg.trial,
             )
             .await?;
         Ok(PassLock {
@@ -746,6 +752,7 @@ impl Appliable for PassKind {
             // What Roblox reports back, not what was asked: a pass Roblox
             // opted in by itself records as on even when the config is silent.
             managed_pricing: result.is_managed_pricing_enabled,
+            trial: result.is_trial_enabled,
         })
     }
 
@@ -775,6 +782,7 @@ impl Appliable for PassKind {
                 .flatten(),
             is_for_sale: for_sale_changed.then_some(cfg.for_sale),
             pricing: pricing_update(changes, cfg.managed_pricing),
+            trial: changed(changes, "trial").then_some(cfg.trial).flatten(),
             icon: send_icon,
         };
 
@@ -791,6 +799,7 @@ impl Appliable for PassKind {
             icon_hash: icon_hash.or(prior.icon_hash),
             for_sale: cfg.for_sale,
             managed_pricing: result.is_managed_pricing_enabled.or(prior.managed_pricing),
+            trial: result.is_trial_enabled.or(prior.trial),
         })
     }
 }
@@ -875,6 +884,7 @@ impl Appliable for ProductKind {
                 .then_some(cfg.price),
             is_for_sale: for_sale_changed.then_some(cfg.for_sale),
             pricing: pricing_update(changes, cfg.managed_pricing),
+            trial: None,
             icon: send_icon,
         };
 

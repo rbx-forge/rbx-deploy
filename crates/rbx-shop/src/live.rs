@@ -263,6 +263,7 @@ fn compare_pass(key: &str, locked: &PassLock, live: &PassLock, out: &mut Vec<Dif
         icon_hash: _,
         for_sale,
         managed_pricing,
+        trial,
     } = locked;
     let mut field = Field::new(ResourceKind::Pass, key, out);
     field.check("name", name, &live.name);
@@ -271,6 +272,7 @@ fn compare_pass(key: &str, locked: &PassLock, live: &PassLock, out: &mut Vec<Dif
     field.check("icon", icon_asset_id, &live.icon_asset_id);
     field.check("for_sale", for_sale, &live.for_sale);
     field.recorded("managed_pricing", managed_pricing, &live.managed_pricing);
+    field.recorded("trial", trial, &live.trial);
 }
 
 /// As `compare_pass`.

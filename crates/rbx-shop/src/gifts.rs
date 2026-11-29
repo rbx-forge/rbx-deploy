@@ -285,6 +285,7 @@ mod tests {
             icon: None,
             for_sale: true,
             managed_pricing: None,
+            trial: None,
             create_gift,
             path: None,
         }

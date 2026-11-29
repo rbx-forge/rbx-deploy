@@ -234,6 +234,9 @@ fn listed_pass(locked: &PassLock) -> serde_json::Value {
     if let Some(managed) = locked.managed_pricing {
         pass["isManagedPricingEnabled"] = json!(managed);
     }
+    if let Some(trial) = locked.trial {
+        pass["isTrialEnabled"] = json!(trial);
+    }
     pass
 }
 
@@ -646,6 +649,75 @@ price = 499
     // as false here would turn that off on every sync, which is what an
     // unstated config must not do.
     assert!(field(create, "isManagedPricingEnabled").is_none());
+    // The same holds for a trial switched on from the Creator Dashboard.
+    assert!(field(create, "isTrialEnabled").is_none());
+}
+
+#[tokio::test]
+async fn a_trial_sends_its_own_field_even_off_sale() {
+    let shop = Shop::new(
+        r#"
+[passes.VIP]
+price = 499
+for_sale = false
+trial = true
+"#,
+    );
+    let server = MockServer::start().await;
+    mount_no_existing(&server).await;
+    mock(
+        &server,
+        "POST",
+        pass_collection(),
+        json!({ "gamePassId": 111, "isTrialEnabled": true }),
+    )
+    .await;
+
+    // Off sale with a trial asked for is a warning, not a refusal: the owner
+    // may be taking the pass off sale for a while, and Roblox accepts it.
+    shop.sync(&server, false).await.unwrap();
+
+    let reqs = requests(&server).await;
+    let create = only(&reqs, "POST", &pass_collection());
+    assert_eq!(field(create, "isTrialEnabled").as_deref(), Some("true"));
+    assert_eq!(field(create, "isForSale").as_deref(), Some("false"));
+    assert_eq!(shop.env_lock().passes["VIP"].trial, Some(true));
+}
+
+/// Turning a trial on is one field, and the rest of the pass rides along
+/// with nothing.
+#[tokio::test]
+async fn a_trial_change_sends_only_the_trial() {
+    let shop = Shop::new(
+        r#"
+[passes.VIP]
+price = 499
+trial = true
+"#,
+    );
+    shop.write_lock(&format!(
+        "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
+         [envs.{ENV}.passes.VIP]\nid = 4242\nname = \"VIP\"\nprice = 499\n\
+         for_sale = true\ntrial = false\n"
+    ));
+    let server = MockServer::start().await;
+    mock(
+        &server,
+        "PATCH",
+        pass_item(4242),
+        json!({ "gamePassId": 4242, "isTrialEnabled": true }),
+    )
+    .await;
+
+    shop.sync(&server, false).await.unwrap();
+
+    let reqs = requests(&server).await;
+    let patch = only(&reqs, "PATCH", &pass_item(4242));
+    assert_eq!(field(patch, "isTrialEnabled").as_deref(), Some("true"));
+    for untouched in ["price", "name", "isForSale", "isManagedPricingEnabled"] {
+        assert_eq!(field(patch, untouched), None, "{untouched} did not change");
+    }
+    assert_eq!(shop.env_lock().passes["VIP"].trial, Some(true));
 }
 
 /// A key Roblox removed is refused, not ignored: this config asks for
@@ -1056,7 +1128,13 @@ description = "Now with a hat"
         field(patch, "description").as_deref(),
         Some("Now with a hat")
     );
-    for untouched in ["price", "name", "isForSale", "isManagedPricingEnabled"] {
+    for untouched in [
+        "price",
+        "name",
+        "isForSale",
+        "isManagedPricingEnabled",
+        "isTrialEnabled",
+    ] {
         assert_eq!(field(patch, untouched), None, "{untouched} did not change");
     }
 }

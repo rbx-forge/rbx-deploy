@@ -113,6 +113,8 @@ pub struct FieldUpdate<'a> {
     pub price: Option<u64>,
     pub is_for_sale: Option<bool>,
     pub pricing: Pricing,
+    /// Game passes only: developer products have no trials.
+    pub trial: Option<bool>,
     pub icon: Option<&'a std::path::Path>,
 }
 

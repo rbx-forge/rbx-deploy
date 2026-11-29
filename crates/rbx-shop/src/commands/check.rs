@@ -76,6 +76,9 @@ pub async fn run(ctx: &ShopCtx<'_>) -> Result<()> {
         for message in &plan.undeclared {
             println!("{} {}", "!".yellow(), message);
         }
+        for message in resources.trial_warnings() {
+            eprintln!("{} {message}", "warning:".yellow().bold());
+        }
 
         let Counts {
             creates, updates, ..
@@ -156,6 +159,7 @@ price = 99
                     icon_hash: None,
                     for_sale: true,
                     managed_pricing: None,
+                    trial: None,
                 },
             );
         lockfile

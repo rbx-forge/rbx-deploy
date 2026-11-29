@@ -167,6 +167,76 @@ create_gift = true
     assert_eq!(resolved.products["GiftVIP"].managed_pricing, Some(true));
 }
 
+/// `default_trial` fills passes the way `default_managed_pricing` does, with
+/// the item and the env overlay winning over it.
+#[test]
+fn the_trial_default_fills_only_the_passes_that_state_nothing() {
+    let (_dir, path) = write_config(
+        r#"
+[settings]
+default_trial = true
+
+[passes.Inherits]
+price = 499
+
+[passes.OptsOut]
+price = 499
+trial = false
+
+[envs.staging.passes.Inherits]
+trial = false
+"#,
+    );
+
+    let config = Config::load_merged(&path).unwrap();
+    let base = config.resolve_env(None).unwrap();
+    assert_eq!(base.passes["Inherits"].trial, Some(true));
+    assert_eq!(base.passes["OptsOut"].trial, Some(false));
+    assert_eq!(
+        config.resolve_env(Some("staging")).unwrap().passes["Inherits"].trial,
+        Some(false)
+    );
+}
+
+/// A trial asked for on a pass that is off sale is named, once per pass and
+/// per env as resolved, and a pass on sale or silent is not.
+#[test]
+fn a_trial_on_a_pass_off_sale_is_warned_about() {
+    let (_dir, path) = write_config(
+        r#"
+[passes.OffSale]
+price = 499
+for_sale = false
+trial = true
+
+[passes.OnSale]
+price = 499
+trial = true
+
+[passes.Silent]
+price = 499
+for_sale = false
+
+[envs.prod.passes.OffSale]
+for_sale = true
+"#,
+    );
+
+    let config = Config::load_merged(&path).unwrap();
+    let warnings = config.resolve_env(None).unwrap().trial_warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("'OffSale'"), "{warnings:?}");
+    assert!(warnings[0].contains("off sale"), "{warnings:?}");
+    assert!(
+        config
+            .resolve_env(Some("prod"))
+            .unwrap()
+            .trial_warnings()
+            .is_empty(),
+        "the env puts it on sale, so there is nothing to warn about"
+    );
+}
+
 #[test]
 fn resolve_env_returns_base_when_no_overlay() {
     let config = Config {
@@ -186,6 +256,7 @@ fn resolve_env_returns_base_when_no_overlay() {
                 icon: None,
                 for_sale: true,
                 managed_pricing: None,
+                trial: None,
                 create_gift: false,
                 path: None,
             },
@@ -233,6 +304,7 @@ fn resolve_env_applies_overlay_on_existing_pass() {
                 icon: None,
                 for_sale: true,
                 managed_pricing: None,
+                trial: None,
                 create_gift: false,
                 path: None,
             },

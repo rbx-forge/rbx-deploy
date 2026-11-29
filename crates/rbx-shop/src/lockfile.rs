@@ -68,6 +68,10 @@ pub struct PassLock {
     /// added optional field loads a version 2 file unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub managed_pricing: Option<bool>,
+    /// Optional for the same reason as `managed_pricing`: a lockfile written
+    /// before trials existed never recorded one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]

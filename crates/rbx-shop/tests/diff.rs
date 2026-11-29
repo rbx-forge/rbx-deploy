@@ -63,6 +63,7 @@ fn pass(price: Option<u64>) -> PassConfig {
         icon: None,
         for_sale: true,
         managed_pricing: None,
+        trial: None,
         create_gift: false,
         path: None,
     }
@@ -101,6 +102,7 @@ fn pass_lock(price: Option<u64>) -> PassLock {
         icon_hash: None,
         for_sale: true,
         managed_pricing: None,
+        trial: None,
     }
 }
 
@@ -297,6 +299,36 @@ fn managed_pricing_matching_the_lock_is_not_a_change() {
     let (passes, _, _, _) = rendered(&plan);
     assert_eq!(passes, ["skip VIP"]);
     assert!(!plan.has_changes());
+}
+
+/// `trial` follows the same three rules: silent enforces nothing, stated
+/// against an unrecorded lock writes, stated and matching is no change.
+#[test]
+fn trial_is_tri_state_like_managed_pricing() {
+    let plan_for = |cfg_trial: Option<bool>, lock_trial: Option<bool>| {
+        let mut cfg = pass(Some(499));
+        cfg.trial = cfg_trial;
+        let mut locked = pass_lock(Some(499));
+        locked.trial = lock_trial;
+        let plan = build_sync_plan(
+            &resources(vec![("VIP", cfg)], vec![], vec![]),
+            &lock(vec![("VIP", locked)], vec![], vec![]),
+            Path::new("."),
+        )
+        .unwrap();
+        rendered(&plan).0
+    };
+
+    assert_eq!(plan_for(None, Some(true)), ["skip VIP"]);
+    assert_eq!(
+        plan_for(Some(true), None),
+        ["update VIP: trial: unset -> true"]
+    );
+    assert_eq!(
+        plan_for(Some(false), Some(true)),
+        ["update VIP: trial: true -> false"]
+    );
+    assert_eq!(plan_for(Some(true), Some(true)), ["skip VIP"]);
 }
 
 /// The lock entry's `name` is the *display* name, so a config with no explicit

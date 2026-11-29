@@ -53,6 +53,10 @@ pub struct PassOverlay {
     /// which is the only thing omission can mean in an overlay.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_pricing: Option<bool>,
+    /// An env can turn the trial on or off for this pass but, as with
+    /// `managed_pricing`, cannot put it back to unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub create_gift: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -105,6 +109,7 @@ impl PassOverlay {
             && self.icon.is_none()
             && self.for_sale.is_none()
             && self.managed_pricing.is_none()
+            && self.trial.is_none()
             && self.create_gift.is_none()
             && self.path.is_none()
     }
@@ -153,6 +158,9 @@ impl PassConfig {
         if let Some(v) = ov.managed_pricing {
             self.managed_pricing = Some(v);
         }
+        if let Some(v) = ov.trial {
+            self.trial = Some(v);
+        }
         if let Some(v) = ov.create_gift {
             self.create_gift = v;
         }
@@ -172,6 +180,7 @@ impl PassConfig {
             // Carried as-is: unset in the overlay stays unset in the config,
             // which is a state this field has and the others do not.
             managed_pricing: ov.managed_pricing,
+            trial: ov.trial,
             create_gift: ov.create_gift.unwrap_or(false),
             path: ov.path.clone(),
         }
@@ -284,6 +293,7 @@ mod tests {
             icon,
             for_sale,
             managed_pricing,
+            trial,
             create_gift,
             path,
         } = PassOverlay {
@@ -293,6 +303,7 @@ mod tests {
             icon: Some("vip.png".into()),
             for_sale: Some(false),
             managed_pricing: Some(true),
+            trial: Some(true),
             create_gift: Some(true),
             path: Some("shop.specials".into()),
         };
@@ -342,6 +353,13 @@ mod tests {
                 "managed_pricing",
                 PassOverlay {
                     managed_pricing,
+                    ..Default::default()
+                },
+            ),
+            (
+                "trial",
+                PassOverlay {
+                    trial,
                     ..Default::default()
                 },
             ),
@@ -537,6 +555,7 @@ mod tests {
             icon: None,
             for_sale: true,
             managed_pricing: None,
+            trial: None,
             create_gift: false,
             path: None,
         };
@@ -546,10 +565,12 @@ mod tests {
             price: Some(499),
             description: Some("the good one".into()),
             icon: Some("vip.png".into()),
-            // The three booleans are set away from their defaults, or an
-            // assignment to the wrong one would still read as correct.
+            // The booleans are set away from their defaults, and `trial` away
+            // from `managed_pricing`, or an assignment to the wrong one would
+            // still read as correct.
             for_sale: Some(false),
             managed_pricing: Some(true),
+            trial: Some(false),
             create_gift: Some(true),
             path: Some("shop.specials".into()),
         });
@@ -560,6 +581,7 @@ mod tests {
         assert_eq!(cfg.icon.as_deref(), Some(Path::new("vip.png")));
         assert!(!cfg.for_sale);
         assert_eq!(cfg.managed_pricing, Some(true));
+        assert_eq!(cfg.trial, Some(false));
         assert!(cfg.create_gift);
         assert_eq!(cfg.path.as_deref(), Some("shop.specials"));
     }
@@ -636,6 +658,7 @@ mod tests {
             icon: Some("kept.png".into()),
             for_sale: false,
             managed_pricing: Some(false),
+            trial: Some(true),
             create_gift: true,
             path: Some("kept".into()),
         };
@@ -648,6 +671,7 @@ mod tests {
         assert_eq!(cfg.icon.as_deref(), Some(Path::new("kept.png")));
         assert!(!cfg.for_sale);
         assert_eq!(cfg.managed_pricing, Some(false));
+        assert_eq!(cfg.trial, Some(true));
         assert!(cfg.create_gift);
         assert_eq!(cfg.path.as_deref(), Some("kept"));
     }

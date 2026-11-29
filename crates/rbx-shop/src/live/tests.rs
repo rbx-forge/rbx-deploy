@@ -12,6 +12,7 @@ fn pass(id: u64, price: u64) -> PassLock {
         icon_hash: Some("local-file-hash".into()),
         for_sale: true,
         managed_pricing: Some(false),
+        trial: Some(false),
     }
 }
 
