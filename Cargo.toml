@@ -84,7 +84,7 @@ print_stderr = "allow"
 [workspace.dependencies]
 # The library the crates here share, in a repository of its own and pinned by
 # tag: a change there reaches this workspace only when this line moves.
-rbx-core = { git = "https://github.com/rbx-forge/rbx-core", tag = "v0.2.0" }
+rbx-core = { git = "https://github.com/rbx-forge/rbx-core", tag = "v0.3.0" }
 anyhow = "1"
 # Refcounted buffer for request bodies a retry closure may have to send more
 # than once: cloning a `Bytes` bumps a counter instead of re-allocating the
@@ -107,28 +107,29 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"
 # binary to refuse to start on a machine that never built it, and precompiled
 # is how nearly everyone gets this tool.
 #
-# `rustls-tls-native-roots` and not plain `rustls-tls`: the plain feature ships
-# webpki's baked-in root list, which would silently stop trusting a corporate
-# proxy's CA that the system store knows about. Reading the OS trust store
+# `rustls` checks certificates with the OS verifier (rustls-platform-verifier),
+# not with webpki's baked-in root list, which would silently stop trusting a
+# corporate proxy's CA that the system store knows about. The OS trust store
 # keeps today's behaviour; only the TLS implementation underneath changes.
+# `system-proxy` stays off: the proxy comes from the environment variables.
 #
 # Dropping the defaults also drops `charset` and `http2`, which are not
 # defaults we want to lose, so both come back by name below.
-reqwest = { version = "0.12", default-features = false, features = [
+reqwest = { version = "0.13", default-features = false, features = [
     "json",
     "multipart",
     "gzip",
     "charset",
     "http2",
-    "rustls-tls-native-roots",
+    "rustls",
 ] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # JSON Schema generation for the TOML config files. Optional in every crate
 # that has it, behind a `schema` feature, so it stays out of the shipped
 # binary: only `rbx-schema` (source-built, never released) turns it on.
-schemars = { version = "0.8", default-features = false, features = ["derive"] }
-toml = "0.8"
+schemars = { version = "1", default-features = false, features = ["derive", "std"] }
+toml = "1"
 blake3 = "1"
 colored = "2"
 # Decoders only, and not every decoder: this workspace decodes an icon a user

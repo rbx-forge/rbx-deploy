@@ -23,10 +23,6 @@
     "KeyTemplate": {
       "description": "One template naming specific keys inside a data store.",
       "type": "object",
-      "required": [
-        "pattern",
-        "store"
-      ],
       "properties": {
         "ordered": {
           "description": "Whether this is an ordered data store rather than a standard one.\n\nA bool rather than the API's `STANDARD` / `ORDERED` string, because those are the only two values and a bool cannot be misspelled.",
@@ -48,21 +44,25 @@
           "type": "string"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "store",
+        "pattern"
+      ]
     },
     "StoreTemplate": {
       "description": "One template naming a whole data store, by pattern.",
       "type": "object",
-      "required": [
-        "pattern"
-      ],
       "properties": {
         "pattern": {
           "description": "The data store name pattern, which must contain `{UserId}`.",
           "type": "string"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "pattern"
+      ]
     }
   }
 }

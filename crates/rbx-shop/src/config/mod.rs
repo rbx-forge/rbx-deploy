@@ -47,7 +47,7 @@ pub const ROOT_KEYS: &[&str] = &[
 /// answer does not depend on which `#[serde]` attributes happen to be on
 /// `Config` today.
 pub fn unknown_root_keys(content: &str) -> Vec<String> {
-    let Ok(toml::Value::Table(root)) = content.parse::<toml::Value>() else {
+    let Ok(root) = content.parse::<toml::Table>() else {
         return Vec::new();
     };
     let mut found: Vec<String> = root
@@ -125,7 +125,7 @@ const REMOVED_ITEM_KEYS: &[(&str, &str)] = &[
 /// Read off the raw document for the same reason as [`unknown_root_keys`],
 /// and because the structs no longer have these fields to see them with.
 fn removed_item_keys(content: &str) -> Vec<(String, &'static str)> {
-    let Ok(toml::Value::Table(root)) = content.parse::<toml::Value>() else {
+    let Ok(root) = content.parse::<toml::Table>() else {
         return Vec::new();
     };
     let mut tables = Vec::new();
@@ -190,12 +190,18 @@ pub struct UnknownItemKey {
 /// (`deny_unknown_fields`, see `BadgeConfig`), so the parse fails first.
 pub fn unknown_item_keys(content: &str) -> Vec<UnknownItemKey> {
     let mut ignored: Vec<Vec<String>> = Vec::new();
+    let Ok(deserializer) = toml::Deserializer::parse(content) else {
+        return Vec::new();
+    };
     let parsed: Result<Config, _> =
-        serde_ignored::deserialize(toml::Deserializer::new(content), |path| {
-            ignored.push(segments(&path))
-        });
+        serde_ignored::deserialize(deserializer, |path| ignored.push(segments(&path)));
     if parsed.is_err() {
         return Vec::new();
+    }
+    // The deserializer visits a table's keys sorted, not in file order, so
+    // the paths are put back in the order their keys appear in the file.
+    if let Ok(document) = toml::de::DeTable::parse(content) {
+        ignored.sort_by_key(|segments| key_offset(document.get_ref(), segments));
     }
 
     let mut found = Vec::new();
@@ -224,6 +230,22 @@ pub fn unknown_item_keys(content: &str) -> Vec<UnknownItemKey> {
         });
     }
     found
+}
+
+/// Where in the file the last key of `segments` is written, for sorting. A path
+/// that cannot be followed sorts last.
+fn key_offset(table: &toml::de::DeTable<'_>, segments: &[String]) -> usize {
+    let Some((first, rest)) = segments.split_first() else {
+        return usize::MAX;
+    };
+    let Some((key, value)) = table.iter().find(|(key, _)| key.get_ref() == first) else {
+        return usize::MAX;
+    };
+    match (rest.is_empty(), value.get_ref()) {
+        (true, _) => key.span().start,
+        (false, toml::de::DeValue::Table(inner)) => key_offset(inner, rest),
+        (false, _) => usize::MAX,
+    }
 }
 
 /// A `serde_ignored` path as the keys a user typed, without the wrapper

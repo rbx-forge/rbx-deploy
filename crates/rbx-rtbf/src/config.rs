@@ -141,7 +141,7 @@ const ROOT_KEYS: &[&str] = &["key", "store"];
 /// does not depend on which `#[serde]` attributes happen to be on `Templates`
 /// today.
 pub fn unknown_root_keys(content: &str) -> Vec<String> {
-    let Ok(toml::Value::Table(root)) = content.parse::<toml::Value>() else {
+    let Ok(root) = content.parse::<toml::Table>() else {
         // The typed parse in `load` already failed or will; it owns that
         // message, and it can give a line number this cannot.
         return Vec::new();

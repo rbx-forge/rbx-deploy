@@ -6,7 +6,6 @@
   "properties": {
     "codegen": {
       "description": "Codegen output path for `rbx env codegen`.",
-      "default": null,
       "anyOf": [
         {
           "$ref": "#/definitions/PlacesCodegen"
@@ -14,22 +13,22 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "default": null
     },
     "groups": {
-      "description": "Named subsets of the envs below, usable anywhere `--env` is.\n\n```toml [groups] nonprod = [\"dev\", \"staging\", \"qa\"] ```\n\nA group is an **alias and nothing more**: `--env nonprod` runs what `--env all` would run, over three envs instead of every env. It is expanded to its members before anything else happens, so no lockfile, no overlay and no generated module ever sees a group name. That is what keeps the feature to one concept: every one of those three keys `(env name -> universe_id)`, and a group has no universe of its own to record.\n\nFlat by construction: a member must be a declared env, never another group. Nesting invites cycles and buys nothing that a second line does not. That rule and the name collisions are enforced at load, by `validate_groups`, so a bad group fails the file for every command in the suite rather than once per tool.",
-      "default": {},
+      "description": "Named subsets of the envs below, usable anywhere `--env` is.\n\n```toml\n[groups]\nnonprod = [\"dev\", \"staging\", \"qa\"]\n```\n\nA group is an **alias and nothing more**: `--env nonprod` runs what `--env all` would run, over three envs instead of every env. It is expanded to its members before anything else happens, so no lockfile, no overlay and no generated module ever sees a group name. That is what keeps the feature to one concept: every one of those three keys `(env name -> universe_id)`, and a group has no universe of its own to record.\n\nFlat by construction: a member must be a declared env, never another group. Nesting invites cycles and buys nothing that a second line does not. That rule and the name collisions are enforced at load, by `validate_groups`, so a bad group fails the file for every command in the suite rather than once per tool.",
       "type": "object",
       "additionalProperties": {
         "type": "array",
         "items": {
           "type": "string"
         }
-      }
+      },
+      "default": {}
     },
     "owner": {
       "description": "Default owner for every env. Per-env `[<env>.owner]` overrides win when set. See `PlacesFile::resolve_owner`.",
-      "default": null,
       "anyOf": [
         {
           "$ref": "#/definitions/Owner"
@@ -37,7 +36,8 @@
         {
           "type": "null"
         }
-      ]
+      ],
+      "default": null
     }
   },
   "additionalProperties": {
@@ -47,31 +47,27 @@
     "Environment": {
       "description": "One `[<env>]` table: a named environment pointing at one universe.\n\n`universe_id` is required; everything else is optional. An unrecognised key is kept rather than rejected, and reported on stderr instead.",
       "type": "object",
-      "required": [
-        "universe_id"
-      ],
       "properties": {
         "codegen": {
           "description": "Whether game code should see this env (default: `true`).\n\n`false` marks an env that exists for tooling only: a universe you upload to from CI and never ship. It stays a normal env everywhere else: `--env` resolves it, `--env all` includes it, `list` and `get` report it. It is only kept out of the generated modules, so adding one does not widen the `EnvironmentType` union and force game code to acknowledge an env it never runs in.\n\nThe trade, and it is real: nothing then maps that universe back to an env at runtime. Boot the game there and code that resolves its env from `game.GameId` will not find one. Correct for a universe that only ever receives uploads, wrong for one that runs gameplay.",
-          "default": true,
-          "type": "boolean"
+          "type": "boolean",
+          "default": true
         },
         "confirm": {
           "description": "Prompt before a write to this env: `upload`, `sync`, `rollback`, `promote`. Defaults to `false`.",
-          "default": false,
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         },
         "env": {
           "description": "What game code matches on, when it should differ from the section name.\n\nA rename, not an alias: two envs resolving to the same name is an error, not two spellings of one env.",
-          "default": null,
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": null
         },
         "owner": {
           "description": "Per-env owner override. When unset, callers fall back to the top-level `[owner]` (see `PlacesFile::resolve_owner`).",
-          "default": null,
           "anyOf": [
             {
               "$ref": "#/definitions/Owner"
@@ -79,48 +75,48 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "default": null
         },
         "places": {
           "description": "Per-place id map. Tools that operate at universe scope (rbx shop, rbx meta universe-level fields) leave this empty; tools that need a place id (rbx place, rbx meta place-level fields) read it.",
-          "default": {},
           "type": "object",
           "additionalProperties": {
             "type": "integer",
             "format": "uint64",
-            "minimum": 0.0
-          }
+            "minimum": 0
+          },
+          "default": {}
         },
         "root": {
           "description": "Which entry of `places` is the universe's start place, when it is not `main`.\n\n`rbx import` and `rbx init` write it from Roblox when they record the env, so it only appears when the start place is recorded under another name. `rbx env codegen` emits the id as `rootPlaceId`, and `rbx check` compares it against Roblox. A name that is not a key of `places` is refused when the file loads.",
-          "default": null,
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "default": null
         },
         "universe_id": {
           "description": "The universe this env targets. Required.",
           "type": "integer",
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "required": [
+        "universe_id"
+      ]
     },
     "Owner": {
       "description": "Who owns the project. Tools without their own owner field fall back to this one.",
       "type": "object",
-      "required": [
-        "id",
-        "type"
-      ],
       "properties": {
         "id": {
           "description": "The user or group id.",
           "type": "integer",
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         },
         "type": {
           "description": "`\"user\"` or `\"group\"`.",
@@ -130,7 +126,11 @@
             }
           ]
         }
-      }
+      },
+      "required": [
+        "type",
+        "id"
+      ]
     },
     "OwnerType": {
       "description": "Whether a project is owned by a user account or by a group.",
