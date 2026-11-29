@@ -146,6 +146,7 @@ impl Config {
             .with_context(|| format!("Failed to parse {}", path.display()))?;
         refuse_removed_item_keys(path, &content)?;
         warn_unknown_root_keys(path, &content);
+        warn_unknown_item_keys(path, &content);
         Ok(config)
     }
 

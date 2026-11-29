@@ -33,6 +33,7 @@ pub const ROOT_KEYS: &[&str] = &[
     "codegen",
     "icons",
     "gifts",
+    "settings",
     "include",
     "passes",
     "badges",
@@ -58,26 +59,23 @@ pub fn unknown_root_keys(content: &str) -> Vec<String> {
     found
 }
 
-/// Paths already warned about, so a command that loads the main file and then
-/// its `[include]` siblings says this once per file rather than once per read.
-fn warned_paths() -> &'static Mutex<HashSet<PathBuf>> {
-    static WARNED: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
-    WARNED.get_or_init(|| Mutex::new(HashSet::new()))
+/// Whether this is the first time `what` is said about `path`, so a command
+/// that loads the main file and then its `[include]` siblings, or loads them
+/// twice, says it once per file rather than once per read.
+fn first_warning(path: &Path, what: &'static str) -> bool {
+    static WARNED: OnceLock<Mutex<HashSet<(PathBuf, &'static str)>>> = OnceLock::new();
+    WARNED
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert((path.to_path_buf(), what))
 }
 
 /// Name unrecognised top-level keys on stderr. Never fails the command.
 fn warn_unknown_root_keys(path: &Path, content: &str) {
     let unknown = unknown_root_keys(content);
-    if unknown.is_empty() {
+    if unknown.is_empty() || !first_warning(path, "root") {
         return;
-    }
-    {
-        let mut warned = warned_paths()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !warned.insert(path.to_path_buf()) {
-            return;
-        }
     }
 
     eprintln!(
@@ -165,6 +163,169 @@ fn item_tables<'a>(
             }
         }
     }
+}
+
+/// A key in a `[passes.*]`, `[products.*]` or `[badges.*]` table, or in one
+/// of their `[envs.<name>.*]` overlays, that this build reads nothing from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownItemKey {
+    /// The table as the file spells it: `passes.VIP`, `envs.prod.products.Coins`.
+    pub table: String,
+    pub key: String,
+    /// The other kinds this key is valid on, when it is one of theirs: `trial`
+    /// on a product is not a typo, it is a pass key in the wrong place.
+    pub valid_on: Vec<ResourceKind>,
+}
+
+/// Every key an item table in `content` sets that the config structs do not
+/// read, in file order.
+///
+/// Read through `serde_ignored`, so what counts as known is whatever the
+/// structs deserialize, with no list beside them to fall out of step. Keys
+/// from `REMOVED_ITEM_KEYS` are left out: they are refused, and a refusal
+/// does not also need a warning. A document that does not parse reports
+/// nothing here; the parse error is what the user sees.
+///
+/// Badge tables never report anything: they refuse an unknown key outright
+/// (`deny_unknown_fields`, see `BadgeConfig`), so the parse fails first.
+pub fn unknown_item_keys(content: &str) -> Vec<UnknownItemKey> {
+    let mut ignored: Vec<Vec<String>> = Vec::new();
+    let parsed: Result<Config, _> =
+        serde_ignored::deserialize(toml::Deserializer::new(content), |path| {
+            ignored.push(segments(&path))
+        });
+    if parsed.is_err() {
+        return Vec::new();
+    }
+
+    let mut found = Vec::new();
+    for segments in ignored {
+        let (table, kind, key) = match segments.as_slice() {
+            [kind, item, key] => (format!("{kind}.{item}"), kind, key),
+            [envs, env, kind, item, key] if envs == "envs" => {
+                (format!("envs.{env}.{kind}.{item}"), kind, key)
+            }
+            _ => continue,
+        };
+        let Some(kind) = ResourceKind::ALL.into_iter().find(|k| k.section() == kind) else {
+            continue;
+        };
+        if REMOVED_ITEM_KEYS.iter().any(|(removed, _)| removed == key) {
+            continue;
+        }
+        let valid_on = ResourceKind::ALL
+            .into_iter()
+            .filter(|other| *other != kind && item_keys(*other).contains(key))
+            .collect();
+        found.push(UnknownItemKey {
+            table,
+            key: key.clone(),
+            valid_on,
+        });
+    }
+    found
+}
+
+/// A `serde_ignored` path as the keys a user typed, without the wrapper
+/// layers (`Option`, newtypes) that add a segment nobody could write.
+///
+/// Walked rather than read off its `Display`, which joins with `.` and would
+/// split a quoted item key such as `"vip.pass"` in two.
+fn segments(path: &serde_ignored::Path<'_>) -> Vec<String> {
+    use serde_ignored::Path;
+    match path {
+        Path::Root => Vec::new(),
+        Path::Seq { parent, index } => {
+            let mut out = segments(parent);
+            out.push(index.to_string());
+            out
+        }
+        Path::Map { parent, key } => {
+            let mut out = segments(parent);
+            out.push(key.clone());
+            out
+        }
+        Path::Some { parent }
+        | Path::NewtypeStruct { parent }
+        | Path::NewtypeVariant { parent } => segments(parent),
+    }
+}
+
+/// The keys one kind's item table reads, from its overlay struct.
+///
+/// Every field is set and nothing is defaulted (no `..`), so a field added to
+/// an overlay does not compile here until it is a known key; serde supplies
+/// the spelling. The overlay rather than the base struct because every field
+/// on it is optional and serializes when set, and the two are held to the same
+/// key set by a test.
+pub fn item_keys(kind: ResourceKind) -> Vec<String> {
+    let full = match kind {
+        ResourceKind::Pass => toml::Value::try_from(PassOverlay {
+            name: Some(String::new()),
+            price: Some(0),
+            description: Some(String::new()),
+            icon: Some(PathBuf::new()),
+            for_sale: Some(true),
+            managed_pricing: Some(true),
+            trial: Some(true),
+            create_gift: Some(true),
+            path: Some(String::new()),
+        }),
+        ResourceKind::Badge => toml::Value::try_from(BadgeOverlay {
+            name: Some(String::new()),
+            description: Some(String::new()),
+            icon: Some(PathBuf::new()),
+            enabled: Some(true),
+            path: Some(String::new()),
+        }),
+        ResourceKind::Product => toml::Value::try_from(ProductOverlay {
+            name: Some(String::new()),
+            price: Some(0),
+            description: Some(String::new()),
+            icon: Some(PathBuf::new()),
+            for_sale: Some(true),
+            managed_pricing: Some(true),
+            create_gift: Some(true),
+            path: Some(String::new()),
+        }),
+    };
+    match full {
+        Ok(toml::Value::Table(table)) => table.keys().cloned().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Name unrecognised item keys on stderr, with the kind they belong to when
+/// they belong to another. Never fails the command: like a root key, an item
+/// key from a newer release has to leave the file loadable.
+fn warn_unknown_item_keys(path: &Path, content: &str) {
+    let unknown = unknown_item_keys(content);
+    if unknown.is_empty() || !first_warning(path, "items") {
+        return;
+    }
+
+    eprintln!(
+        "{} {}: {} unrecognised key{} in item tables, ignored by rbx {}:\n",
+        "warning:".yellow().bold(),
+        path.display(),
+        unknown.len(),
+        if unknown.len() == 1 { "" } else { "s" },
+        env!("CARGO_PKG_VERSION"),
+    );
+    for item in &unknown {
+        let hint = if item.valid_on.is_empty() {
+            String::new()
+        } else {
+            let kinds: Vec<&str> = item.valid_on.iter().map(|k| k.plural()).collect();
+            format!(": `{}` applies to {} only", item.key, kinds.join(" and "))
+        };
+        eprintln!("  [{}] {}{}", item.table, item.key.yellow(), hint);
+    }
+    eprintln!(
+        "\nAn ignored key changes nothing, but it is preserved: `rbx shop pull` and\n\
+         `rbx shop rename` write the file back without deleting it. Either it is\n\
+         misspelled, in the wrong table, or from a release newer than this one."
+    );
 }
 
 /// Fail on any key from [`REMOVED_ITEM_KEYS`], naming each one and what to
