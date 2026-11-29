@@ -109,8 +109,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"
 #
 # `rustls` checks certificates with the OS verifier (rustls-platform-verifier),
 # not with webpki's baked-in root list, which would silently stop trusting a
-# corporate proxy's CA that the system store knows about. The OS trust store
-# keeps today's behaviour; only the TLS implementation underneath changes.
+# corporate proxy's CA that the system store knows about. Verification itself
+# is delegated to the OS: its chain policy and revocation checks on Windows and
+# macOS, where `SSL_CERT_FILE` and `SSL_CERT_DIR` are no longer read.
 # `system-proxy` stays off: the proxy comes from the environment variables.
 #
 # Dropping the defaults also drops `charset` and `http2`, which are not
@@ -131,7 +132,7 @@ serde_json = "1"
 schemars = { version = "1", default-features = false, features = ["derive", "std"] }
 toml = "1"
 blake3 = "1"
-colored = "2"
+colored = "3"
 # Decoders only, and not every decoder: this workspace decodes an icon a user
 # hands it and always encodes PNG (`ImageFormat::Png`, the one encode site in
 # the tree). The default features add an AVIF encoder: `rav1e`, an AV1 video

@@ -28,7 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   certificate store and its policy on Windows and macOS, the system store on
   Linux. A corporate proxy's CA in the system store keeps working, and the
   checks the OS adds, such as revocation where it does them, now apply as they
-  do in a browser. The cryptography under rustls moves from ring to aws-lc-rs.
+  do in a browser. On Windows and macOS, a CA given only through
+  `SSL_CERT_FILE` or `SSL_CERT_DIR` is no longer trusted: install it in the
+  system store. The cryptography under rustls moves from ring to aws-lc-rs.
 
 ### Removed
 
