@@ -436,7 +436,7 @@ impl Config {
     /// have it.
     pub fn parse(content: &str) -> Result<(Self, Vec<String>), toml::de::Error> {
         let mut ignored = Vec::new();
-        let config = serde_ignored::deserialize(toml::Deserializer::new(content), |path| {
+        let config = serde_ignored::deserialize(toml::Deserializer::parse(content)?, |path| {
             ignored.push(clean_path(&path.to_string()))
         })?;
         ignored.sort();

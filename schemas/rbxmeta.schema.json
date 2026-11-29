@@ -39,13 +39,13 @@
       ]
     },
     "AssetOverride": {
-      "description": "What one avatar slot is forced to, or `player_choice` to leave it alone.\n\nWritten in TOML as either an asset id or the literal string `\"player_choice\"`:\n\n```toml [game.avatar.asset_overrides] pants = 12345678 shirt = \"player_choice\" ```\n\nAn untagged enum rather than a bare `Option<u64>` where `None` means player choice: absent and \"explicitly the player's choice\" have to stay different, because the table requires every slot (see `AssetOverrides`) and there is no third state left to spell \"not managed\" with.",
+      "description": "What one avatar slot is forced to, or `player_choice` to leave it alone.\n\nWritten in TOML as either an asset id or the literal string `\"player_choice\"`:\n\n```toml\n[game.avatar.asset_overrides]\npants = 12345678\nshirt = \"player_choice\"\n```\n\nAn untagged enum rather than a bare `Option<u64>` where `None` means player choice: absent and \"explicitly the player's choice\" have to stay different, because the table requires every slot (see `AssetOverrides`) and there is no third state left to spell \"not managed\" with.",
       "anyOf": [
         {
           "description": "A specific asset every player wears in this slot.",
           "type": "integer",
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         },
         {
           "description": "The player keeps whatever they are wearing.",
@@ -60,18 +60,6 @@
     "AssetOverrides": {
       "description": "The ten avatar slots Roblox lets an experience override.\n\n**Every slot is required**, for the third time in this file and for the same reason: Roblox takes `universeAvatarAssetOverrides` as one array and replaces it wholesale, so a table naming three slots is a request to reset the other seven. Since there is no endpoint that returns the array either, nothing could fill in the missing seven, not Roblox, not the lockfile. Requiring all ten makes a partial table a load error rather than a silent reset.\n\nThe `assetTypeID` each slot maps to is Roblox's global asset-type numbering, which is neither contiguous nor ordered the way this list reads: `Head` is 17 and `Torso` is 27. Hence the explicit table in `AssetOverrides::to_legacy`.",
       "type": "object",
-      "required": [
-        "face",
-        "head",
-        "left_arm",
-        "left_leg",
-        "pants",
-        "right_arm",
-        "right_leg",
-        "shirt",
-        "t_shirt",
-        "torso"
-      ],
       "properties": {
         "face": {
           "$ref": "#/definitions/AssetOverride"
@@ -103,7 +91,19 @@
         "torso": {
           "$ref": "#/definitions/AssetOverride"
         }
-      }
+      },
+      "required": [
+        "face",
+        "head",
+        "torso",
+        "left_arm",
+        "right_arm",
+        "left_leg",
+        "right_leg",
+        "t_shirt",
+        "shirt",
+        "pants"
+      ]
     },
     "Audience": {
       "description": "One group a `limited` experience is open to.",
@@ -204,13 +204,6 @@
     "AvatarScales": {
       "description": "One end of the avatar scale range.\n\nEvery field is required rather than optional, and that is the point: Roblox takes the scales as a single object, so a table with three of the five keys would send an object Roblox reads as \"the other two are zero\". Requiring all five makes a half-written table a load error instead of a silently squashed avatar.",
       "type": "object",
-      "required": [
-        "body_type",
-        "head",
-        "height",
-        "proportion",
-        "width"
-      ],
       "properties": {
         "body_type": {
           "type": "number",
@@ -232,7 +225,14 @@
           "type": "number",
           "format": "double"
         }
-      }
+      },
+      "required": [
+        "height",
+        "width",
+        "head",
+        "body_type",
+        "proportion"
+      ]
     },
     "AvatarType": {
       "description": "Which rig players get.\n\nThe API takes an integer, and the integers are not in the order the names suggest: `PlayerChoice` sits between the two rigs. Hence the explicit mapping rather than a `#[repr]` cast.",
@@ -401,7 +401,7 @@
             "null"
           ],
           "format": "uint32",
-          "minimum": 0.0
+          "minimum": 0
         },
         "social_links": {
           "$ref": "#/definitions/SocialLinks"
@@ -432,23 +432,23 @@
     },
     "Experience": {
       "type": "object",
-      "required": [
-        "place_id",
-        "universe_id"
-      ],
       "properties": {
         "place_id": {
           "description": "Root place ID. Used to write displayName/description/serverSize.",
           "type": "integer",
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         },
         "universe_id": {
           "type": "integer",
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         }
-      }
+      },
+      "required": [
+        "universe_id",
+        "place_id"
+      ]
     },
     "Game": {
       "type": "object",
@@ -577,7 +577,7 @@
             "null"
           ],
           "format": "uint32",
-          "minimum": 0.0
+          "minimum": 0
         },
         "social_links": {
           "$ref": "#/definitions/SocialLinks"
@@ -642,8 +642,8 @@
       "properties": {
         "bleed": {
           "description": "Apply alpha bleed to PNG icons/thumbnails before uploading (default: true).",
-          "default": true,
-          "type": "boolean"
+          "type": "boolean",
+          "default": true
         },
         "dir": {
           "description": "Destination directory for `pull --accept-remote` downloads.",
@@ -737,9 +737,6 @@
         {
           "description": "Free to play.",
           "type": "object",
-          "required": [
-            "mode"
-          ],
           "properties": {
             "mode": {
               "type": "string",
@@ -747,15 +744,14 @@
                 "free"
               ]
             }
-          }
+          },
+          "required": [
+            "mode"
+          ]
         },
         {
           "description": "Sold for `price` Robux.",
           "type": "object",
-          "required": [
-            "mode",
-            "price"
-          ],
           "properties": {
             "mode": {
               "type": "string",
@@ -766,21 +762,19 @@
             "price": {
               "type": "integer",
               "format": "uint64",
-              "minimum": 0.0
+              "minimum": 0
             }
-          }
+          },
+          "required": [
+            "mode",
+            "price"
+          ]
         }
       ]
     },
     "Permissions": {
       "description": "The four flags under `permissions` on the legacy universe configuration.\n\nWorth managing in a versioned file more than most settings here: each one widens what code outside the experience is allowed to do to it, they are changed rarely and by hand, and nothing inside the experience shows that one flipped. A diff is the only way anybody finds out.\n\n**All four fields are required**, and that is a consequence of the API rather than a style choice. Roblox takes `permissions` as a single object on the PATCH body, so sending one flag means sending all four, and it exposes no GET that returns them: the v1 configuration response has no `permissions` field, and the v2 endpoint answers to PATCH only. There is therefore no way to fill in the flags a partial table left out, not from Roblox and not from a first-run lockfile. Requiring all four makes a half-written table a load error instead of a write whose result nobody can predict.\n\nThe same absence of a GET means `pull` cannot adopt these: see `commands::pull`. The lockfile records what this tool last wrote, which is what `check` and `sync` compare against.",
       "type": "object",
-      "required": [
-        "client_teleport",
-        "third_party_asset",
-        "third_party_purchase",
-        "third_party_teleport"
-      ],
       "properties": {
         "client_teleport": {
           "description": "Whether client-initiated teleports are allowed.",
@@ -798,7 +792,13 @@
           "description": "Whether another experience may teleport players into this one.",
           "type": "boolean"
         }
-      }
+      },
+      "required": [
+        "third_party_teleport",
+        "third_party_asset",
+        "third_party_purchase",
+        "client_teleport"
+      ]
     },
     "PlayerChoiceMarker": {
       "description": "The one string `AssetOverride` accepts in place of an id.\n\nA single-variant enum rather than a `String`, so `\"playerchoice\"` is a load error naming the valid value instead of a silently ignored slot.",
@@ -809,26 +809,23 @@
     },
     "PrivateServer": {
       "type": "object",
-      "required": [
-        "price"
-      ],
       "properties": {
         "price": {
           "description": "Price in Robux. 0 = free private servers, > 0 = paid.",
           "type": "integer",
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         }
-      }
+      },
+      "required": [
+        "price"
+      ]
     },
     "ServerFill": {
       "oneOf": [
         {
           "description": "Roblox decides fill behavior automatically.",
           "type": "object",
-          "required": [
-            "mode"
-          ],
           "properties": {
             "mode": {
               "type": "string",
@@ -836,14 +833,14 @@
                 "automatic"
               ]
             }
-          }
+          },
+          "required": [
+            "mode"
+          ]
         },
         {
           "description": "New players go to empty servers first.",
           "type": "object",
-          "required": [
-            "mode"
-          ],
           "properties": {
             "mode": {
               "type": "string",
@@ -851,15 +848,14 @@
                 "empty"
               ]
             }
-          }
+          },
+          "required": [
+            "mode"
+          ]
         },
         {
           "description": "Reserve N slots in each server for friends/invites.",
           "type": "object",
-          "required": [
-            "mode",
-            "reserved_slots"
-          ],
           "properties": {
             "mode": {
               "type": "string",
@@ -870,18 +866,18 @@
             "reserved_slots": {
               "type": "integer",
               "format": "uint32",
-              "minimum": 0.0
+              "minimum": 0
             }
-          }
+          },
+          "required": [
+            "mode",
+            "reserved_slots"
+          ]
         }
       ]
     },
     "SocialLink": {
       "type": "object",
-      "required": [
-        "title",
-        "url"
-      ],
       "properties": {
         "title": {
           "type": "string"
@@ -889,7 +885,11 @@
         "url": {
           "type": "string"
         }
-      }
+      },
+      "required": [
+        "title",
+        "url"
+      ]
     },
     "SocialLinks": {
       "type": "object",

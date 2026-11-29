@@ -83,8 +83,8 @@
           ]
         },
         "enabled": {
-          "default": true,
-          "type": "boolean"
+          "type": "boolean",
+          "default": true
         },
         "icon": {
           "type": [
@@ -152,7 +152,7 @@
           "additionalProperties": {
             "type": "integer",
             "format": "uint64",
-            "minimum": 0.0
+            "minimum": 0
           }
         },
         "output": {
@@ -235,34 +235,34 @@
     },
     "Experience": {
       "type": "object",
-      "required": [
-        "universe_id"
-      ],
       "properties": {
         "universe_id": {
           "type": "integer",
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         }
-      }
+      },
+      "required": [
+        "universe_id"
+      ]
     },
     "GiftsConfig": {
       "type": "object",
       "properties": {
         "capitalize_key": {
           "description": "When true, the source key's first letter is uppercased in the *derived* gift key only (never in the source's own TOML key): e.g. with `key_prefix = \"gift\"`: `vipPass` -> `giftVipPass` instead of the default `giftvipPass`. Default: `false` (exact concatenation).",
-          "default": false,
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         },
         "key_prefix": {
           "description": "Prefixed to the source's TOML key to build the resolved/codegen key, e.g. with the default \"Gift\": `VIP` -> `GiftVIP`, `vip_pass` -> `Giftvip_pass`. Must be non-empty. The source's own TOML key is never modified by this: see `capitalize_key` for the one exception, which only affects the copy used in this derived string.",
-          "default": "Gift",
-          "type": "string"
+          "type": "string",
+          "default": "Gift"
         },
         "label": {
           "description": "Prefixed to the source's resolved display name for the derived gift product (e.g. \"VIP Pass\" -> `\"[GIFT] VIP Pass\"`). This is the Roblox display name, independent of `key_prefix` below.",
-          "default": "[GIFT] ",
-          "type": "string"
+          "type": "string",
+          "default": "[GIFT] "
         }
       }
     },
@@ -271,13 +271,13 @@
       "properties": {
         "bleed": {
           "description": "Apply alpha bleed to icons before uploading (default: true)",
-          "default": true,
-          "type": "boolean"
+          "type": "boolean",
+          "default": true
         },
         "dir": {
           "description": "Directory for downloaded icons (default: \"icons\")",
-          "default": "icons",
-          "type": "string"
+          "type": "string",
+          "default": "icons"
         }
       }
     },
@@ -295,16 +295,12 @@
     "Owner": {
       "description": "Who owns the project. Tools without their own owner field fall back to this one.",
       "type": "object",
-      "required": [
-        "id",
-        "type"
-      ],
       "properties": {
         "id": {
           "description": "The user or group id.",
           "type": "integer",
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         },
         "type": {
           "description": "`\"user\"` or `\"group\"`.",
@@ -314,7 +310,11 @@
             }
           ]
         }
-      }
+      },
+      "required": [
+        "type",
+        "id"
+      ]
     },
     "OwnerType": {
       "description": "Whether a project is owned by a user account or by a group.",
@@ -329,8 +329,8 @@
       "properties": {
         "create_gift": {
           "description": "When true, an extra developer product is derived automatically at resolve time: same price/description/icon, name prefixed with `[gifts].label`. See `crate::gifts`.",
-          "default": false,
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         },
         "description": {
           "type": [
@@ -339,8 +339,8 @@
           ]
         },
         "for_sale": {
-          "default": true,
-          "type": "boolean"
+          "type": "boolean",
+          "default": true
         },
         "icon": {
           "type": [
@@ -373,7 +373,7 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         },
         "trial": {
           "description": "Whether players can start a free trial of the pass, Roblox's `isTrialEnabled`. A trial is only offered while the pass is on sale.\n\nTri-state like `managed_pricing`: unset sends no field and leaves whatever Roblox has. Developer products have no trials, so the key exists on passes only.",
@@ -436,7 +436,7 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         },
         "trial": {
           "description": "An env can turn the trial on or off for this pass but, as with `managed_pricing`, cannot put it back to unset.",
@@ -449,14 +449,11 @@
     },
     "ProductConfig": {
       "type": "object",
-      "required": [
-        "price"
-      ],
       "properties": {
         "create_gift": {
           "description": "When true, an extra developer product is derived automatically at resolve time: same price/description/icon, name prefixed with `[gifts].label`. See `crate::gifts`.",
-          "default": false,
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         },
         "description": {
           "type": [
@@ -465,8 +462,8 @@
           ]
         },
         "for_sale": {
-          "default": true,
-          "type": "boolean"
+          "type": "boolean",
+          "default": true
         },
         "icon": {
           "type": [
@@ -496,9 +493,12 @@
         "price": {
           "type": "integer",
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         }
-      }
+      },
+      "required": [
+        "price"
+      ]
     },
     "ProductOverlay": {
       "type": "object",
@@ -552,7 +552,7 @@
             "null"
           ],
           "format": "uint64",
-          "minimum": 0.0
+          "minimum": 0
         }
       }
     },

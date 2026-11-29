@@ -3,9 +3,9 @@
 //! Adding a config file means adding a line to [`all`] and a `JsonSchema`
 //! derive on its root model. Nothing else here is per-file.
 
-use schemars::gen::SchemaSettings;
-use schemars::schema::{RootSchema, Schema as SchemaNode};
+use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::JsonSchema;
+use serde_json::Value;
 
 /// One generated schema, and the config file it describes.
 #[derive(Debug)]
@@ -15,7 +15,7 @@ pub struct Schema {
     pub config_file: &'static str,
     /// Output file name under `schemas/`.
     pub file_name: &'static str,
-    pub body: RootSchema,
+    pub body: schemars::Schema,
 }
 
 /// Draft 7, not the 2020-12 default.
@@ -69,7 +69,7 @@ fn finish<T: JsonSchema>(
     config_file: &'static str,
     file_name: &'static str,
     description: &'static str,
-    map: Option<(schemars::gen::SchemaGenerator, SchemaNode)>,
+    map: Option<(SchemaGenerator, schemars::Schema)>,
 ) -> Schema {
     let (generator, additional) = match map {
         Some((generator, value)) => (generator, Some(value)),
@@ -78,17 +78,16 @@ fn finish<T: JsonSchema>(
     let mut body = generator.into_root_schema_for::<T>();
 
     if let Some(value) = additional {
-        body.schema.object().additional_properties = Some(Box::new(value));
+        body.insert("additionalProperties".to_string(), value.to_value());
     }
 
     // The root model's Rust name (`PlacesFile`, `RawFile`) is an implementation
     // detail and reads as noise in an editor's hover. The file name is what the
     // user is looking at.
-    let meta = body.schema.metadata();
-    meta.title = Some(config_file.to_string());
-    meta.description = Some(description.to_string());
+    body.insert("title".to_string(), config_file.into());
+    body.insert("description".to_string(), description.into());
 
-    strip_rust_doc_links(&mut body);
+    tidy(&mut body);
 
     Schema {
         config_file,
@@ -97,7 +96,10 @@ fn finish<T: JsonSchema>(
     }
 }
 
-/// Rewrite rustdoc intra-doc links into plain text, everywhere in the schema.
+/// Make the descriptions read well in an editor, everywhere in the schema, and
+/// spell a single allowed value the way the schemas always have.
+///
+/// Rustdoc intra-doc links become plain text.
 ///
 /// The doc comments are written for someone reading the source, so they use
 /// `` [`PlacesFile::resolve_owner`] `` to link a Rust item. That renders as a
@@ -105,13 +107,37 @@ fn finish<T: JsonSchema>(
 /// name the reader of a TOML file has no way to look up. Stripping the
 /// brackets keeps the sentence and drops the false affordance.
 ///
-/// Deliberately only cosmetic. Anything more (trimming to the first
-/// paragraph, say) would throw away the parts worth hovering for, like what
-/// `codegen = false` trades away.
-fn strip_rust_doc_links(root: &mut RootSchema) {
+/// The lines of a paragraph are joined too: schemars 1 keeps the line breaks
+/// of the doc comment, wrapped at the width of the source, and an editor that
+/// shows `description` as plain text would wrap the tooltip there. A fenced
+/// code block keeps its lines, since they are its content.
+///
+/// The descriptions are deliberately only tidied. Anything more (trimming to
+/// the first paragraph, say) would throw away the parts worth hovering for,
+/// like what `codegen = false` trades away.
+///
+/// A variant with a single value, a unit variant of an enum with doc comments,
+/// is `"const": "x"` from schemars 1 where 0.8 wrote `"enum": ["x"]`. Both
+/// mean the same in draft 7; the `enum` form is kept so an editor that offers
+/// completions from `enum` only goes on offering these values.
+fn tidy(root: &mut schemars::Schema) {
+    fn unwrap_paragraphs(text: &str) -> String {
+        text.split("\n\n")
+            .map(|paragraph| {
+                if paragraph.starts_with("```") {
+                    paragraph.to_string()
+                } else {
+                    paragraph.replace('\n', " ")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
     fn clean(text: &str) -> String {
+        let text = unwrap_paragraphs(text);
         let mut out = String::with_capacity(text.len());
-        let mut rest = text;
+        let mut rest = text.as_str();
         while let Some(start) = rest.find("[`") {
             let Some(end) = rest[start..].find("`]") else {
                 break;
@@ -126,46 +152,44 @@ fn strip_rust_doc_links(root: &mut RootSchema) {
         out
     }
 
-    fn walk(node: &mut SchemaNode) {
-        let SchemaNode::Object(object) = node else {
-            return;
-        };
-        if let Some(meta) = object.metadata.as_mut() {
-            if let Some(description) = meta.description.as_mut() {
-                *description = clean(description);
-            }
-        }
-        if let Some(validation) = object.object.as_mut() {
-            for schema in validation.properties.values_mut() {
-                walk(schema);
-            }
-            if let Some(additional) = validation.additional_properties.as_mut() {
-                walk(additional);
-            }
-        }
-        if let Some(array) = object.array.as_mut() {
-            if let Some(schemars::schema::SingleOrVec::Single(items)) = array.items.as_mut() {
-                walk(items);
-            }
-        }
-        for schema in object.subschemas.as_mut().into_iter().flat_map(|s| {
-            s.any_of
-                .iter_mut()
-                .chain(s.one_of.iter_mut())
-                .chain(s.all_of.iter_mut())
-                .flatten()
-        }) {
-            walk(schema);
+    // Walks the keys that hold subschemas, and only those: a `default` or an
+    // `examples` value is data, and a `description` inside one is not ours.
+    fn walk(node: &mut Value) {
+        if let Some(object) = node.as_object_mut() {
+            walk_object(object);
         }
     }
 
-    for schema in root.definitions.values_mut() {
-        walk(schema);
+    fn walk_object(object: &mut serde_json::Map<String, Value>) {
+        if !object.contains_key("enum") {
+            if let Some(value) = object.remove("const") {
+                object.insert("enum".to_string(), Value::Array(vec![value]));
+            }
+        }
+        if let Some(Value::String(description)) = object.get_mut("description") {
+            *description = clean(description);
+        }
+        if let Some(Value::Object(properties)) = object.get_mut("properties") {
+            properties.values_mut().for_each(walk);
+        }
+        if let Some(additional) = object.get_mut("additionalProperties") {
+            walk(additional);
+        }
+        if let Some(items) = object.get_mut("items") {
+            walk(items);
+        }
+        for key in ["anyOf", "oneOf", "allOf"] {
+            if let Some(Value::Array(subschemas)) = object.get_mut(key) {
+                subschemas.iter_mut().for_each(walk);
+            }
+        }
     }
-    let mut root_node = SchemaNode::Object(root.schema.clone());
-    walk(&mut root_node);
-    if let SchemaNode::Object(object) = root_node {
-        root.schema = object;
+
+    if let Some(Value::Object(definitions)) = root.get_mut("definitions") {
+        definitions.values_mut().for_each(walk);
+    }
+    if let Some(object) = root.as_object_mut() {
+        walk_object(object);
     }
 }
 
@@ -237,11 +261,13 @@ mod tests {
 
     /// Walk every subschema, including definitions, and hand each object
     /// schema to `check`.
-    fn for_each_object(root: &RootSchema, mut check: impl FnMut(&str, &schemars::schema::Schema)) {
-        for (name, schema) in &root.definitions {
-            check(name, schema);
+    fn for_each_object(root: &schemars::Schema, mut check: impl FnMut(&str, &Value)) {
+        if let Some(Value::Object(definitions)) = root.get("definitions") {
+            for (name, schema) in definitions {
+                check(name, schema);
+            }
         }
-        check("<root>", &SchemaNode::Object(root.schema.clone()));
+        check("<root>", root.as_value());
     }
 
     /// The models that close on purpose, because the tool closes with them.
@@ -281,16 +307,7 @@ mod tests {
     fn no_schema_rejects_an_unknown_key() {
         for schema in all() {
             for_each_object(&schema.body, |name, node| {
-                let SchemaNode::Object(object) = node else {
-                    return;
-                };
-                let Some(validation) = &object.object else {
-                    return;
-                };
-                let closed = matches!(
-                    validation.additional_properties.as_deref(),
-                    Some(SchemaNode::Bool(false))
-                );
+                let closed = node.get("additionalProperties") == Some(&Value::Bool(false));
                 assert!(
                     !closed || CLOSED_ON_PURPOSE.contains(&name),
                     "{} / {name} closes additionalProperties; the tools warn on \
@@ -362,12 +379,7 @@ mod tests {
     fn every_schema_is_titled_after_its_config_file() {
         for schema in all() {
             assert_eq!(
-                schema
-                    .body
-                    .schema
-                    .metadata
-                    .as_ref()
-                    .and_then(|m| m.title.as_deref()),
+                schema.body.get("title").and_then(Value::as_str),
                 Some(schema.config_file),
             );
         }
@@ -442,21 +454,26 @@ mod tests {
             .into_iter()
             .find(|s| s.config_file == "rbxmeta.toml")
             .expect("rbxmeta.toml is registered");
+        let definitions = meta
+            .body
+            .get("definitions")
+            .and_then(Value::as_object)
+            .expect("rbxmeta.toml has definitions");
         assert!(
-            meta.body.definitions.contains_key("EnvOverlay"),
+            definitions.contains_key("EnvOverlay"),
             "definitions: {:?}",
-            meta.body.definitions.keys().collect::<Vec<_>>()
+            definitions.keys().collect::<Vec<_>>()
         );
 
         // The base table requires nothing either, but the overlay is the one
         // whose whole contract is "everything optional".
-        let SchemaNode::Object(overlay) = &meta.body.definitions["EnvOverlay"] else {
-            panic!("EnvOverlay should be an object schema");
-        };
+        let overlay = definitions["EnvOverlay"]
+            .as_object()
+            .expect("EnvOverlay should be an object schema");
         let required = overlay
-            .object
-            .as_ref()
-            .map(|o| o.required.clone())
+            .get("required")
+            .and_then(Value::as_array)
+            .cloned()
             .unwrap_or_default();
         assert!(
             required.is_empty(),
