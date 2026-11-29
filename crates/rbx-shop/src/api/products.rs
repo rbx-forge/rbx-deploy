@@ -144,7 +144,20 @@ impl RbxClient {
             },
             &WRITE_POLICY,
         )
-        .await?;
+        .await
+        .map_err(|e| {
+            // Roblox checks `isForSale` against the product as it stands, and
+            // refuses to take one listed in the Shop off sale. The listing has
+            // no API since `storePageEnabled` went, so say where it is.
+            if update.is_for_sale == Some(false) && format!("{e:#}").contains("InvalidIsForSale")
+            {
+                e.context(
+                    "Roblox refused to take the product off sale. A product listed in the                      Shop cannot leave sale: unlist it in Creator Hub (Monetization > Shop),                      then run sync again",
+                )
+            } else {
+                e
+            }
+        })?;
 
         let body = response.text().await?;
         if body.is_empty() {
@@ -234,6 +247,36 @@ mod tests {
         // fixture using the wrong name would pass every length check while
         // every product came back with no id at all.
         assert_eq!(products[1].id, Some(2));
+    }
+
+    /// The two-step workaround went with `storePageEnabled`. What is left is
+    /// to say why the refusal happens and where the Shop listing lives.
+    #[tokio::test]
+    async fn a_refused_off_sale_names_the_shop_listing() {
+        let server = MockServer::start().await;
+        Mock::given(method("PATCH"))
+            .and(path(format!(
+                "/developer-products/v2/universes/{UNIVERSE}/developer-products/7"
+            )))
+            .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+                "errorCode": "InvalidIsForSale",
+                "errorMessage": "Invalid isForSale value."
+            })))
+            .mount(&server)
+            .await;
+
+        let update = crate::api::FieldUpdate {
+            is_for_sale: Some(false),
+            ..Default::default()
+        };
+        let error = client(&server)
+            .update_developer_product(7, &update)
+            .await
+            .unwrap_err();
+
+        let text = format!("{error:#}");
+        assert!(text.contains("Monetization > Shop"), "{text}");
+        assert!(text.contains("InvalidIsForSale"), "{text}");
     }
 
     /// `""` is how this endpoint says "no more pages", where others use `null`.
