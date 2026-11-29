@@ -1819,6 +1819,7 @@ dependencies = [
 [[package]]
 name = "rbx-core"
 version = "0.3.0"
+source = "git+https://github.com/rbx-forge/rbx-core?rev=884a6b0cb3adf99153c51850904501472644cdf9#884a6b0cb3adf99153c51850904501472644cdf9"
 dependencies = [
  "anyhow",
  "bit-vec",
