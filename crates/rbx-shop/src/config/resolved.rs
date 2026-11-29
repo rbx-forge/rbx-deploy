@@ -119,6 +119,7 @@ impl Config {
             .with_context(|| format!("Failed to read {}", path.display()))?;
         let config: Config = toml::from_str(&content)
             .with_context(|| format!("Failed to parse {}", path.display()))?;
+        refuse_removed_item_keys(path, &content)?;
         warn_unknown_root_keys(path, &content);
         Ok(config)
     }
@@ -311,41 +312,6 @@ impl Config {
         Ok(())
     }
 
-    /// Refuse a resource that asks for both pricing automations at once.
-    ///
-    /// Roblox's API accepts one field or the other, never both, so there is no
-    /// request that honours such a config. Refusing beats picking a winner
-    /// silently: the two mean different things, and only the author knows
-    /// which one was meant.
-    pub fn validate_pricing(resources: &ResolvedResources) -> Result<()> {
-        // The first conflict is enough: they all need the same one-line edit,
-        // and listing every one of them would not tell the author anything
-        // the first does not.
-        let first_conflict = resources
-            .passes
-            .iter()
-            .filter(|(_, p)| p.regional_pricing && p.managed_pricing.is_some())
-            .map(|(name, _)| ("Pass", name))
-            .chain(
-                resources
-                    .products
-                    .iter()
-                    .filter(|(_, p)| p.regional_pricing && p.managed_pricing.is_some())
-                    .map(|(name, _)| ("Product", name)),
-            )
-            .next();
-
-        if let Some((kind, name)) = first_conflict {
-            bail!(
-                "{kind} '{name}': regional_pricing and managed_pricing cannot both be set. \
-                 Roblox accepts one of the two per write, and managed_pricing supersedes \
-                 regional_pricing (it bundles regional pricing with price optimization). \
-                 Drop regional_pricing."
-            );
-        }
-        Ok(())
-    }
-
     pub fn default_template() -> String {
         r#"# rbx shop configuration
 # Manages Roblox game passes, badges, and developer products via the Open Cloud API.
@@ -418,7 +384,6 @@ universe_id = 0        # Your Roblox universe ID (omit if you always use --env)
 # for_sale = true          # optional: defaults to true
 # managed_pricing = true   # optional: NO default. Unset leaves Roblox's own
 #                          # setting alone, which is not the same as false.
-# regional_pricing = false # deprecated by Roblox, superseded by the above
 # create_gift = false      # optional: derive a "GiftVIP" dev product twin
 # path = "shop.specials"   # optional: override codegen path
 
@@ -439,8 +404,6 @@ universe_id = 0        # Your Roblox universe ID (omit if you always use --env)
 # for_sale = true
 # managed_pricing = true   # optional: NO default. A product also needs
 #                          # scripted prices and GetUsersPriceLevelsAsync.
-# regional_pricing = false # deprecated by Roblox, superseded by the above
-# store_page = false
 # create_gift = false      # optional: derive a "GiftCoins100" dev product twin
 # path = "shop.specials"
 

@@ -79,9 +79,7 @@ pub fn apply_gifts(
                     description: pass.description.clone(),
                     icon: pass.icon.clone(),
                     for_sale: pass.for_sale,
-                    regional_pricing: pass.regional_pricing,
                     managed_pricing: pass.managed_pricing,
-                    store_page: false,
                     create_gift: false,
                     path: None,
                 },
@@ -100,9 +98,7 @@ pub fn apply_gifts(
                     description: product.description.clone(),
                     icon: product.icon.clone(),
                     for_sale: product.for_sale,
-                    regional_pricing: product.regional_pricing,
                     managed_pricing: product.managed_pricing,
-                    store_page: false,
                     create_gift: false,
                     path: None,
                 },
@@ -288,7 +284,6 @@ mod tests {
             description: Some("desc".into()),
             icon: None,
             for_sale: true,
-            regional_pricing: false,
             managed_pricing: None,
             create_gift,
             path: None,
@@ -302,9 +297,7 @@ mod tests {
             description: Some("desc".into()),
             icon: None,
             for_sale: true,
-            regional_pricing: false,
             managed_pricing: None,
-            store_page: false,
             create_gift,
             path: None,
         }
@@ -333,7 +326,6 @@ mod tests {
         assert_eq!(gift.name.as_deref(), Some("[GIFT] VIP"));
         assert_eq!(gift.price, 499);
         assert_eq!(gift.description.as_deref(), Some("desc"));
-        assert!(!gift.store_page);
         assert!(!gift.create_gift);
     }
 
@@ -434,9 +426,7 @@ mod tests {
             icon_asset_id: None,
             icon_hash: None,
             for_sale: true,
-            regional_pricing: false,
             managed_pricing: None,
-            store_page: false,
         }
     }
 

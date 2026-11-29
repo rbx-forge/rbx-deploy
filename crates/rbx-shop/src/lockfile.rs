@@ -48,6 +48,9 @@ pub struct EnvLock {
     pub products: BTreeMap<String, ProductLock>,
 }
 
+// No `deny_unknown_fields` on the item locks: a lockfile written by an older
+// release still carries `regional_pricing`, and `store_page` on products. Both
+// load as ignored keys and are gone from the next write, with no format bump.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct PassLock {
     pub id: u64,
@@ -58,8 +61,6 @@ pub struct PassLock {
     pub icon_hash: Option<String>,
     #[serde(default = "default_true")]
     pub for_sale: bool,
-    #[serde(default)]
-    pub regional_pricing: bool,
     /// Absent in every lockfile written before managed pricing existed, which
     /// is why it is optional rather than defaulted to `false`: "never
     /// recorded" and "recorded as off" are different states, and only the
@@ -89,13 +90,9 @@ pub struct ProductLock {
     pub icon_hash: Option<String>,
     #[serde(default = "default_true")]
     pub for_sale: bool,
-    #[serde(default)]
-    pub regional_pricing: bool,
     /// See `PassLock::managed_pricing`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub managed_pricing: Option<bool>,
-    #[serde(default)]
-    pub store_page: bool,
 }
 
 fn default_true() -> bool {

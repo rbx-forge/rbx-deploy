@@ -343,12 +343,6 @@ impl Diffable for PassKind {
         }
         description_change(cfg.description.as_deref(), lock.description.as_deref(), out);
         bool_change("for_sale", cfg.for_sale, lock.for_sale, out);
-        bool_change(
-            "regional_pricing",
-            cfg.regional_pricing,
-            lock.regional_pricing,
-            out,
-        );
         managed_pricing_change(cfg.managed_pricing, lock.managed_pricing, out);
     }
 }
@@ -407,13 +401,6 @@ impl Diffable for ProductKind {
         }
         description_change(cfg.description.as_deref(), lock.description.as_deref(), out);
         bool_change("for_sale", cfg.for_sale, lock.for_sale, out);
-        bool_change(
-            "regional_pricing",
-            cfg.regional_pricing,
-            lock.regional_pricing,
-            out,
-        );
         managed_pricing_change(cfg.managed_pricing, lock.managed_pricing, out);
-        bool_change("store_page", cfg.store_page, lock.store_page, out);
     }
 }

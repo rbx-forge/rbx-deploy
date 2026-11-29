@@ -14,7 +14,6 @@ fn pass(id: u64, price: u64) -> PassLock {
         icon_asset_id: Some(7),
         icon_hash: Some("local-file-hash".into()),
         for_sale: true,
-        regional_pricing: false,
         managed_pricing: Some(false),
     }
 }
@@ -28,9 +27,7 @@ fn product(id: u64) -> ProductLock {
         icon_asset_id: None,
         icon_hash: None,
         for_sale: true,
-        regional_pricing: false,
         managed_pricing: Some(false),
-        store_page: false,
     }
 }
 

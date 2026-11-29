@@ -48,8 +48,6 @@ pub struct PassOverlay {
     pub icon: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub for_sale: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub regional_pricing: Option<bool>,
     /// An env can turn managed pricing on or off for this pass, but cannot
     /// put it back to unset: omitting the key here means "no override",
     /// which is the only thing omission can mean in an overlay.
@@ -90,13 +88,9 @@ pub struct ProductOverlay {
     pub icon: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub for_sale: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub regional_pricing: Option<bool>,
     /// See `PassOverlay::managed_pricing`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_pricing: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub store_page: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub create_gift: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -110,7 +104,6 @@ impl PassOverlay {
             && self.description.is_none()
             && self.icon.is_none()
             && self.for_sale.is_none()
-            && self.regional_pricing.is_none()
             && self.managed_pricing.is_none()
             && self.create_gift.is_none()
             && self.path.is_none()
@@ -134,9 +127,7 @@ impl ProductOverlay {
             && self.description.is_none()
             && self.icon.is_none()
             && self.for_sale.is_none()
-            && self.regional_pricing.is_none()
             && self.managed_pricing.is_none()
-            && self.store_page.is_none()
             && self.create_gift.is_none()
             && self.path.is_none()
     }
@@ -159,9 +150,6 @@ impl PassConfig {
         if let Some(v) = ov.for_sale {
             self.for_sale = v;
         }
-        if let Some(v) = ov.regional_pricing {
-            self.regional_pricing = v;
-        }
         if let Some(v) = ov.managed_pricing {
             self.managed_pricing = Some(v);
         }
@@ -181,7 +169,6 @@ impl PassConfig {
             description: ov.description.clone(),
             icon: ov.icon.clone(),
             for_sale: ov.for_sale.unwrap_or(true),
-            regional_pricing: ov.regional_pricing.unwrap_or(false),
             // Carried as-is: unset in the overlay stays unset in the config,
             // which is a state this field has and the others do not.
             managed_pricing: ov.managed_pricing,
@@ -238,14 +225,8 @@ impl ProductConfig {
         if let Some(v) = ov.for_sale {
             self.for_sale = v;
         }
-        if let Some(v) = ov.regional_pricing {
-            self.regional_pricing = v;
-        }
         if let Some(v) = ov.managed_pricing {
             self.managed_pricing = Some(v);
-        }
-        if let Some(v) = ov.store_page {
-            self.store_page = v;
         }
         if let Some(v) = ov.create_gift {
             self.create_gift = v;
@@ -270,10 +251,8 @@ impl ProductConfig {
             description: ov.description.clone(),
             icon: ov.icon.clone(),
             for_sale: ov.for_sale.unwrap_or(true),
-            regional_pricing: ov.regional_pricing.unwrap_or(false),
             // Carried as-is. See `PassConfig::from_overlay`.
             managed_pricing: ov.managed_pricing,
-            store_page: ov.store_page.unwrap_or(false),
             create_gift: ov.create_gift.unwrap_or(false),
             path: ov.path.clone(),
         })
@@ -304,7 +283,6 @@ mod tests {
             description,
             icon,
             for_sale,
-            regional_pricing,
             managed_pricing,
             create_gift,
             path,
@@ -314,7 +292,6 @@ mod tests {
             description: Some("the good one".into()),
             icon: Some("vip.png".into()),
             for_sale: Some(false),
-            regional_pricing: Some(true),
             managed_pricing: Some(true),
             create_gift: Some(true),
             path: Some("shop.specials".into()),
@@ -358,13 +335,6 @@ mod tests {
                 "for_sale",
                 PassOverlay {
                     for_sale,
-                    ..Default::default()
-                },
-            ),
-            (
-                "regional_pricing",
-                PassOverlay {
-                    regional_pricing,
                     ..Default::default()
                 },
             ),
@@ -469,9 +439,7 @@ mod tests {
             description,
             icon,
             for_sale,
-            regional_pricing,
             managed_pricing,
-            store_page,
             create_gift,
             path,
         } = ProductOverlay {
@@ -480,9 +448,7 @@ mod tests {
             description: Some("coins".into()),
             icon: Some("coins.png".into()),
             for_sale: Some(false),
-            regional_pricing: Some(true),
             managed_pricing: Some(true),
-            store_page: Some(true),
             create_gift: Some(true),
             path: Some("shop.items".into()),
         };
@@ -526,23 +492,9 @@ mod tests {
                 },
             ),
             (
-                "regional_pricing",
-                ProductOverlay {
-                    regional_pricing,
-                    ..Default::default()
-                },
-            ),
-            (
                 "managed_pricing",
                 ProductOverlay {
                     managed_pricing,
-                    ..Default::default()
-                },
-            ),
-            (
-                "store_page",
-                ProductOverlay {
-                    store_page,
                     ..Default::default()
                 },
             ),
@@ -571,7 +523,7 @@ mod tests {
 
     // ── `apply_overlay` ──
     //
-    // Ten branches that each assign one field. The failure mode is a
+    // One branch per field, each assigning it. The failure mode is a
     // copy-paste: a branch reading one field and writing another. Nothing
     // about that is visible at the call site, and the result is a sync sending
     // the wrong value for one env only.
@@ -584,7 +536,6 @@ mod tests {
             description: None,
             icon: None,
             for_sale: true,
-            regional_pricing: false,
             managed_pricing: None,
             create_gift: false,
             path: None,
@@ -598,7 +549,6 @@ mod tests {
             // The three booleans are set away from their defaults, or an
             // assignment to the wrong one would still read as correct.
             for_sale: Some(false),
-            regional_pricing: Some(true),
             managed_pricing: Some(true),
             create_gift: Some(true),
             path: Some("shop.specials".into()),
@@ -609,7 +559,6 @@ mod tests {
         assert_eq!(cfg.description.as_deref(), Some("the good one"));
         assert_eq!(cfg.icon.as_deref(), Some(Path::new("vip.png")));
         assert!(!cfg.for_sale);
-        assert!(cfg.regional_pricing);
         assert_eq!(cfg.managed_pricing, Some(true));
         assert!(cfg.create_gift);
         assert_eq!(cfg.path.as_deref(), Some("shop.specials"));
@@ -623,9 +572,7 @@ mod tests {
             description: None,
             icon: None,
             for_sale: true,
-            regional_pricing: false,
             managed_pricing: None,
-            store_page: false,
             create_gift: false,
             path: None,
         };
@@ -636,9 +583,7 @@ mod tests {
             description: Some("coins".into()),
             icon: Some("coins.png".into()),
             for_sale: Some(false),
-            regional_pricing: Some(true),
             managed_pricing: Some(true),
-            store_page: Some(true),
             create_gift: Some(true),
             path: Some("shop.items".into()),
         });
@@ -648,9 +593,7 @@ mod tests {
         assert_eq!(cfg.description.as_deref(), Some("coins"));
         assert_eq!(cfg.icon.as_deref(), Some(Path::new("coins.png")));
         assert!(!cfg.for_sale);
-        assert!(cfg.regional_pricing);
         assert_eq!(cfg.managed_pricing, Some(true));
-        assert!(cfg.store_page);
         assert!(cfg.create_gift);
         assert_eq!(cfg.path.as_deref(), Some("shop.items"));
     }
@@ -692,7 +635,6 @@ mod tests {
             description: Some("kept".into()),
             icon: Some("kept.png".into()),
             for_sale: false,
-            regional_pricing: true,
             managed_pricing: Some(false),
             create_gift: true,
             path: Some("kept".into()),
@@ -705,7 +647,6 @@ mod tests {
         assert_eq!(cfg.description.as_deref(), Some("kept"));
         assert_eq!(cfg.icon.as_deref(), Some(Path::new("kept.png")));
         assert!(!cfg.for_sale);
-        assert!(cfg.regional_pricing);
         assert_eq!(cfg.managed_pricing, Some(false));
         assert!(cfg.create_gift);
         assert_eq!(cfg.path.as_deref(), Some("kept"));

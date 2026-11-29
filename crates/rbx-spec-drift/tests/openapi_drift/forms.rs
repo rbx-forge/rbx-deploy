@@ -25,13 +25,9 @@ struct Form {
     deprecated_on_purpose: &'static [&'static str],
 }
 
-/// `isRegionalPricingEnabled` is only sent for a config that asks for
-/// `regional_pricing` by itself: see `Pricing` in `rbx-shop`.
-const REGIONAL: &str = "isRegionalPricingEnabled";
-
 /// What `Pricing::apply` can add to a form. Read from the source, so renaming
 /// one there cannot leave this check comparing a name nobody sends.
-const PRICING_FIELDS: &[&str] = &[REGIONAL, "isManagedPricingEnabled"];
+const PRICING_FIELDS: &[&str] = &["isManagedPricingEnabled"];
 const PRICING_SOURCE: &str = "crates/rbx-shop/src/api/mod.rs";
 
 /// `POST /legacy-publish/v1/badges/{badgeId}/icon` is not listed: the spec
@@ -42,30 +38,28 @@ const FORMS: &[Form] = &[
         function: "create_game_pass",
         route: "/game-passes/v1/universes/{universeId}/game-passes",
         method: "post",
-        deprecated_on_purpose: &[REGIONAL],
+        deprecated_on_purpose: &[],
     },
     Form {
         file: "crates/rbx-shop/src/api/passes.rs",
         function: "update_game_pass",
         route: "/game-passes/v1/universes/{universeId}/game-passes/{gamePassId}",
         method: "patch",
-        deprecated_on_purpose: &[REGIONAL],
+        deprecated_on_purpose: &[],
     },
     Form {
         file: "crates/rbx-shop/src/api/products.rs",
         function: "create_developer_product",
         route: "/developer-products/v2/universes/{universeId}/developer-products",
         method: "post",
-        deprecated_on_purpose: &[REGIONAL],
+        deprecated_on_purpose: &[],
     },
     Form {
         file: "crates/rbx-shop/src/api/products.rs",
         function: "update_developer_product",
         route: "/developer-products/v2/universes/{universeId}/developer-products/{productId}",
         method: "patch",
-        // The only way to set `store_page`, and the first step of taking a
-        // product off sale, which Roblox refuses while it is on the store page.
-        deprecated_on_purpose: &[REGIONAL, "storePageEnabled"],
+        deprecated_on_purpose: &[],
     },
     Form {
         file: "crates/rbx-shop/src/api/badges.rs",

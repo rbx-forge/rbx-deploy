@@ -51,7 +51,7 @@ enabled = false
 
 [products.coins_100]
 price = 50
-store_page = true
+managed_pricing = true
 
 [envs.prod.passes.vip]
 price = 299
@@ -109,7 +109,7 @@ fn shop_show_emits_a_document_on_stdout_and_its_warning_on_stderr() {
     assert_eq!(doc["passes"]["vip"]["price"], 199);
     assert_eq!(doc["passes"]["starter"]["for_sale"], false);
     assert_eq!(doc["badges"]["retired"]["enabled"], false);
-    assert_eq!(doc["products"]["coins_100"]["store_page"], true);
+    assert_eq!(doc["products"]["coins_100"]["managed_pricing"], true);
 
     // The unrecognised key was reported, and reported where it cannot corrupt
     // the document. If this moved to stdout the parse above would have failed.

@@ -243,8 +243,6 @@ fn listed_product(locked: &ProductLock) -> serde_json::Value {
         "productId": locked.id,
         "name": locked.name,
         "isForSale": locked.for_sale,
-        // Roblox never lists a product off sale as on the store page.
-        "storePageEnabled": locked.store_page && locked.for_sale,
         "priceInformation": { "defaultPriceInRobux": locked.price },
     });
     if let Some(description) = &locked.description {
@@ -526,7 +524,7 @@ price = 499
     let lock_toml = format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.passes.VIP]\nid = 4242\nname = \"VIP\"\nprice = 499\n\
-         for_sale = true\nregional_pricing = false\n"
+         for_sale = true\n"
     );
     shop.write_lock(&lock_toml);
     let server = MockServer::start().await;
@@ -553,7 +551,6 @@ name = "VIP Pass"
 price = 499
 description = "all the perks"
 icon = "vip.png"
-regional_pricing = true
 "#,
     );
     let hash = shop.icon("vip.png", PNG);
@@ -578,10 +575,6 @@ regional_pricing = true
         Some("all the perks")
     );
     assert_eq!(field(create, "isForSale").as_deref(), Some("true"));
-    assert_eq!(
-        field(create, "isRegionalPricingEnabled").as_deref(),
-        Some("true")
-    );
     assert!(carries_an_icon(create));
 
     let locked = &shop.env_lock().passes["VIP"];
@@ -595,7 +588,7 @@ regional_pricing = true
 }
 
 #[tokio::test]
-async fn managed_pricing_sends_its_own_field_and_not_the_deprecated_one() {
+async fn managed_pricing_sends_its_own_field() {
     let shop = Shop::new(
         r#"
 [passes.VIP]
@@ -621,9 +614,6 @@ managed_pricing = true
         field(create, "isManagedPricingEnabled").as_deref(),
         Some("true")
     );
-    // Roblox documents the two as mutually exclusive, so the deprecated one
-    // has to be absent rather than sent as false alongside it.
-    assert!(field(create, "isRegionalPricingEnabled").is_none());
 
     // Taken from the response, which is what makes the lockfile a record of
     // remote state rather than of what was asked for.
@@ -631,7 +621,7 @@ managed_pricing = true
 }
 
 #[tokio::test]
-async fn a_pass_that_states_no_pricing_sends_neither_pricing_field() {
+async fn a_pass_that_states_no_pricing_sends_no_pricing_field() {
     let shop = Shop::new(
         r#"
 [passes.VIP]
@@ -652,32 +642,31 @@ price = 499
 
     let reqs = requests(&server).await;
     let create = only(&reqs, "POST", &pass_collection());
-    // Roblox enables managed pricing on passes by itself. Sending either
-    // field as false here would turn that off on every sync, which is what
-    // an unstated config must not do.
-    assert!(field(create, "isRegionalPricingEnabled").is_none());
+    // Roblox enables managed pricing on passes by itself. Sending the field
+    // as false here would turn that off on every sync, which is what an
+    // unstated config must not do.
     assert!(field(create, "isManagedPricingEnabled").is_none());
 }
 
+/// A key Roblox removed is refused, not ignored: this config asks for
+/// regional pricing, and a sync that went ahead would not deliver it.
 #[tokio::test]
-async fn asking_for_both_pricings_at_once_is_refused() {
+async fn a_config_with_a_removed_key_is_refused_before_anything_is_sent() {
     let shop = Shop::new(
         r#"
 [passes.VIP]
 price = 499
 regional_pricing = true
-managed_pricing = true
 "#,
     );
     let server = MockServer::start().await;
 
-    let err = shop.sync(&server, false).await.unwrap_err().to_string();
+    let err = format!("{:#}", shop.sync(&server, false).await.unwrap_err());
 
     assert!(
-        err.contains("cannot both be set"),
-        "expected the conflict to be refused, got: {err}"
+        err.contains("[passes.VIP] regional_pricing"),
+        "expected the removed key to be named, got: {err}"
     );
-    // Refused before anything was sent, not partway through.
     assert!(requests(&server).await.is_empty());
 }
 
@@ -692,7 +681,7 @@ price = 999
     shop.write_lock(&format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.passes.VIP]\nid = 4242\nname = \"VIP\"\nprice = 499\n\
-         for_sale = true\nregional_pricing = false\n"
+         for_sale = true\n"
     ));
     let server = MockServer::start().await;
     mock(
@@ -731,7 +720,7 @@ icon = "vip.png"
     shop.write_lock(&format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.passes.VIP]\nid = 4242\nname = \"VIP\"\nprice = 499\n\
-         icon_hash = \"{hash}\"\nfor_sale = true\nregional_pricing = false\n"
+         icon_hash = \"{hash}\"\nfor_sale = true\n"
     ));
     let server = MockServer::start().await;
     mock(
@@ -771,7 +760,7 @@ icon = "vip.png"
     shop.write_lock(&format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.passes.VIP]\nid = 4242\nname = \"VIP\"\nprice = 499\n\
-         icon_hash = \"stale\"\nfor_sale = true\nregional_pricing = false\n"
+         icon_hash = \"stale\"\nfor_sale = true\n"
     ));
     let server = MockServer::start().await;
     mock(
@@ -969,13 +958,12 @@ async fn updating_a_product_patches_the_id_from_the_lockfile() {
         r#"
 [products.Coins]
 price = 199
-store_page = true
 "#,
     );
     shop.write_lock(&format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.products.Coins]\nid = 3131\nname = \"Coins\"\nprice = 99\n\
-         for_sale = true\nregional_pricing = false\nstore_page = false\n"
+         for_sale = true\n"
     ));
     let server = MockServer::start().await;
     mock(
@@ -992,19 +980,16 @@ store_page = true
     assert_eq!(count(&reqs, "POST", &product_collection()), 0);
     let patch = only(&reqs, "PATCH", &product_item(3131));
     assert_eq!(field(patch, "price").as_deref(), Some("199"));
-    assert_eq!(field(patch, "storePageEnabled").as_deref(), Some("true"));
 
     let locked = &shop.env_lock().products["Coins"];
     assert_eq!(locked.id, 3131);
     assert_eq!(locked.price, 199);
-    assert!(locked.store_page);
 }
 
-/// Roblox validates `isForSale` against the *current* remote state, so
-/// taking a product off sale needs the store page removed first. Two
-/// patches, in that order: one patch and the change is silently refused.
+/// Off sale in one patch that carries `isForSale=false`, and no other write
+/// before it.
 #[tokio::test]
-async fn taking_a_product_off_sale_clears_the_store_page_first() {
+async fn taking_a_product_off_sale_sends_one_patch() {
     let shop = Shop::new(
         r#"
 [products.Coins]
@@ -1015,7 +1000,7 @@ for_sale = false
     shop.write_lock(&format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.products.Coins]\nid = 3131\nname = \"Coins\"\nprice = 99\n\
-         for_sale = true\nregional_pricing = false\nstore_page = true\n"
+         for_sale = true\n"
     ));
     let server = MockServer::start().await;
     mock(
@@ -1029,17 +1014,8 @@ for_sale = false
     shop.sync(&server, false).await.unwrap();
 
     let reqs = requests(&server).await;
-    let patches: Vec<_> = reqs
-        .iter()
-        .filter(|r| r.method.as_str() == "PATCH" && r.url.path() == product_item(3131))
-        .collect();
-    assert_eq!(patches.len(), 2, "off-sale takes two patches");
-    assert_eq!(field(patches[0], "isForSale").as_deref(), Some("true"));
-    assert_eq!(
-        field(patches[0], "storePageEnabled").as_deref(),
-        Some("false")
-    );
-    assert_eq!(field(patches[1], "isForSale").as_deref(), Some("false"));
+    let patch = only(&reqs, "PATCH", &product_item(3131));
+    assert_eq!(field(patch, "isForSale").as_deref(), Some("false"));
 
     assert!(!shop.env_lock().products["Coins"].for_sale);
 }
@@ -1061,7 +1037,7 @@ description = "Now with a hat"
     shop.write_lock(&format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.passes.VIP]\nid = 4242\nname = \"VIP\"\nprice = 499\n\
-         for_sale = true\nregional_pricing = false\n"
+         for_sale = true\n"
     ));
     let server = MockServer::start().await;
     mock(
@@ -1091,14 +1067,13 @@ async fn a_product_description_change_sends_only_the_description() {
         r#"
 [products.Coins]
 price = 99
-store_page = true
 description = "A bag of coins"
 "#,
     );
     shop.write_lock(&format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.products.Coins]\nid = 3131\nname = \"Coins\"\nprice = 99\n\
-         for_sale = true\nregional_pricing = false\nstore_page = true\n"
+         for_sale = true\n"
     ));
     let server = MockServer::start().await;
     mock(
@@ -1117,13 +1092,13 @@ description = "A bag of coins"
         field(patch, "description").as_deref(),
         Some("A bag of coins")
     );
-    for untouched in ["price", "name", "isForSale", "storePageEnabled"] {
+    for untouched in ["price", "name", "isForSale", "isManagedPricingEnabled"] {
         assert_eq!(field(patch, untouched), None, "{untouched} did not change");
     }
 }
 
-/// The store-page workaround is for taking a product off sale. A product
-/// already off sale must not get it: its first patch sends `isForSale=true`.
+/// A product already off sale is not sent `isForSale` again by an update
+/// about something else.
 #[tokio::test]
 async fn updating_a_product_already_off_sale_sends_one_patch() {
     let shop = Shop::new(
@@ -1137,7 +1112,7 @@ description = "Retired"
     shop.write_lock(&format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.products.Coins]\nid = 3131\nname = \"Coins\"\nprice = 99\n\
-         for_sale = false\nregional_pricing = false\nstore_page = false\n"
+         for_sale = false\n"
     ));
     let server = MockServer::start().await;
     mock(
@@ -1169,7 +1144,7 @@ price = 499
     shop.write_lock(&format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.passes.VIP]\nid = 4242\nname = \"VIP\"\nprice = 499\n\
-         for_sale = false\nregional_pricing = false\n"
+         for_sale = false\n"
     ));
     let server = MockServer::start().await;
     mock(
@@ -1499,7 +1474,7 @@ fn vip_locked_at_499() -> String {
     format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.passes.VIP]\nid = 4242\nname = \"VIP\"\nprice = 499\n\
-         for_sale = true\nregional_pricing = false\n"
+         for_sale = true\n"
     )
 }
 
@@ -1763,35 +1738,28 @@ async fn a_tracked_resource_roblox_does_not_list_is_never_created_again() {
     assert_eq!(shop.env_lock().passes["VIP"].id, 4242);
 }
 
-/// Off sale, Roblox answers that a product is not on the store page, whatever
-/// the config wants for the day it is back on sale. That answer must not read
-/// as a change, or the run would be refused, and plan the same write, forever.
+/// Roblox lists products without `storePageEnabled`. A lockfile from before
+/// it was dropped still records `store_page = true` for a product on sale, and
+/// that must not read as a change: it once planned the same update forever.
 #[tokio::test]
-async fn a_product_off_sale_that_wants_the_store_page_is_up_to_date() {
+async fn a_product_on_sale_with_a_recorded_store_page_is_up_to_date() {
     let shop = Shop::new(
         r#"
 [products.Coins]
 price = 99
-for_sale = false
-store_page = true
 "#,
     );
-    let lock_toml = format!(
+    shop.write_lock(&format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.products.Coins]\nid = 3131\nname = \"Coins\"\nprice = 99\n\
-         for_sale = false\nregional_pricing = false\nstore_page = true\n"
-    );
-    shop.write_lock(&lock_toml);
+         for_sale = true\nregional_pricing = false\nstore_page = true\n"
+    ));
     let server = MockServer::start().await;
 
     shop.sync(&server, false).await.unwrap();
 
     let reqs = requests(&server).await;
     assert_eq!(reqs.iter().filter(|r| is_mutating(r)).count(), 0);
-    assert_eq!(
-        std::fs::read_to_string(shop.lock_path()).unwrap(),
-        lock_toml
-    );
 }
 
 /// One env changed on Roblox refuses the whole run, before the env that is
@@ -1814,10 +1782,10 @@ price = 999
     shop.write_lock(&format!(
         "version = 2\n\n[envs.{ENV}]\nuniverse_id = {UNIVERSE}\n\n\
          [envs.{ENV}.passes.VIP]\nid = 4242\nname = \"VIP\"\nprice = 499\n\
-         for_sale = true\nregional_pricing = false\n\n\
+         for_sale = true\n\n\
          [envs.prod]\nuniverse_id = {PROD}\n\n\
          [envs.prod.passes.VIP]\nid = 5252\nname = \"VIP\"\nprice = 499\n\
-         for_sale = true\nregional_pricing = false\n"
+         for_sale = true\n"
     ));
     let server = MockServer::start().await;
     // `dev` holds what was recorded, so its plan is the config's own change.

@@ -318,7 +318,6 @@ fn locked_pass(id: u64, name: &str, price: u64) -> PassLock {
         icon_asset_id: None,
         icon_hash: None,
         for_sale: true,
-        regional_pricing: false,
         managed_pricing: None,
     }
 }
@@ -423,25 +422,6 @@ async fn a_pass_renamed_remotely_updates_the_entry_its_id_points_at() {
     let after = shop.contents();
     assert!(after.contains("[passes.VIP]"), "{after}");
     assert!(after.contains(r#"name = "Ultra VIP""#), "{after}");
-}
-
-/// The list endpoint does not report regional pricing at all, so a pull
-/// that trusted it would clobber what `sync` recorded and show a phantom
-/// diff on every subsequent run.
-#[tokio::test]
-async fn regional_pricing_survives_a_pull_that_cannot_observe_it() {
-    let shop = Pulled::new(ONE_PASS);
-    shop.write_lock(one_locked_pass(PassLock {
-        regional_pricing: true,
-        ..locked_pass(111, "VIP", 499)
-    }));
-    let server = MockServer::start().await;
-    mount_remote(&server, 499).await;
-
-    shop.pull(&server).await.unwrap();
-
-    assert!(shop.env_lock().passes["VIP"].regional_pricing);
-    assert_eq!(shop.contents(), ONE_PASS);
 }
 
 /// Disabled badges stopped coming back from the list endpoint in Aug 2024.
@@ -787,7 +767,6 @@ fn gift_enabled_pass() -> PassConfig {
         description: None,
         icon: None,
         for_sale: true,
-        regional_pricing: false,
         managed_pricing: None,
         create_gift: true,
         path: None,
@@ -803,9 +782,7 @@ fn gift_product_lock() -> ProductLock {
         icon_asset_id: None,
         icon_hash: None,
         for_sale: true,
-        regional_pricing: false,
         managed_pricing: None,
-        store_page: false,
     }
 }
 
@@ -873,7 +850,6 @@ fn pass_config(price: u64) -> PassConfig {
         description: None,
         icon: None,
         for_sale: true,
-        regional_pricing: false,
         managed_pricing: None,
         create_gift: false,
         path: None,

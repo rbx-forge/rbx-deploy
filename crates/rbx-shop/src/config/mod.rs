@@ -103,6 +103,95 @@ fn warn_unknown_root_keys(path: &Path, content: &str) {
     );
 }
 
+/// Item keys Roblox removed from its API, each with what to write instead.
+///
+/// Refused rather than warned about like other unknown keys: each one used to
+/// do something, so a config that still sets it expects that something, and a
+/// sync that went ahead would quietly stop doing it.
+const REMOVED_ITEM_KEYS: &[(&str, &str)] = &[
+    (
+        "regional_pricing",
+        "use `managed_pricing` instead, which includes regional pricing.",
+    ),
+    (
+        "store_page",
+        "remove it. A developer product's Shop listing is set in Creator Hub \
+         (Monetization > Shop), which has no API.",
+    ),
+];
+
+/// Every key from `REMOVED_ITEM_KEYS` that `content` still sets, as
+/// `(table, key)`: under `[passes.*]`, `[products.*]` and their
+/// `[envs.<name>.*]` overlays.
+///
+/// Read off the raw document for the same reason as [`unknown_root_keys`],
+/// and because the structs no longer have these fields to see them with.
+fn removed_item_keys(content: &str) -> Vec<(String, &'static str)> {
+    let Ok(toml::Value::Table(root)) = content.parse::<toml::Value>() else {
+        return Vec::new();
+    };
+    let mut tables = Vec::new();
+    item_tables("", &root, &mut tables);
+    if let Some(toml::Value::Table(envs)) = root.get("envs") {
+        for (env, overlay) in envs {
+            if let toml::Value::Table(overlay) = overlay {
+                item_tables(&format!("envs.{env}."), overlay, &mut tables);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for (table, item) in tables {
+        for (key, _) in REMOVED_ITEM_KEYS {
+            if item.contains_key(*key) {
+                found.push((table.clone(), *key));
+            }
+        }
+    }
+    found
+}
+
+fn item_tables<'a>(
+    prefix: &str,
+    parent: &'a toml::Table,
+    out: &mut Vec<(String, &'a toml::Table)>,
+) {
+    for kind in ["passes", "products"] {
+        let Some(toml::Value::Table(items)) = parent.get(kind) else {
+            continue;
+        };
+        for (key, item) in items {
+            if let toml::Value::Table(item) = item {
+                out.push((format!("{prefix}{kind}.{key}"), item));
+            }
+        }
+    }
+}
+
+/// Fail on any key from [`REMOVED_ITEM_KEYS`], naming each one and what to
+/// do instead.
+fn refuse_removed_item_keys(path: &Path, content: &str) -> anyhow::Result<()> {
+    let found = removed_item_keys(content);
+    if found.is_empty() {
+        return Ok(());
+    }
+    let lines: Vec<String> = found
+        .iter()
+        .map(|(table, key)| {
+            let advice = REMOVED_ITEM_KEYS
+                .iter()
+                .find(|(removed, _)| removed == key)
+                .map_or("", |(_, advice)| *advice);
+            format!("  [{table}] {key}: {advice}")
+        })
+        .collect();
+    anyhow::bail!(
+        "{} sets {} Roblox removed from its API:\n{}",
+        path.display(),
+        if found.len() == 1 { "a key" } else { "keys" },
+        lines.join("\n")
+    )
+}
+
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Config {
@@ -267,9 +356,9 @@ impl IconsConfig {
 /// overrides them.
 ///
 /// One key so far, because only one field here has a default worth stating
-/// once. The others already have a sensible one baked in (`for_sale` is true,
-/// `store_page` is false), and repeating those per project would add a layer
-/// without removing any typing.
+/// once. The others already have a sensible one baked in (`for_sale` is
+/// true), and repeating those per project would add a layer without removing
+/// any typing.
 // No `deny_unknown_fields`: a config written by a newer release has to stay
 // loadable, so an unknown key is a warning and never a rejection here. The
 // next default added to this table would otherwise make every older binary

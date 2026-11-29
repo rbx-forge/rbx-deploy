@@ -63,7 +63,7 @@ rbx check --env all    # exit 2 when Roblox moved
 
 Every run lists what it did not compare, so a clean row is never read as more than it is:
 
-- `shop/live`: `regional_pricing`, which Roblox reports as on whenever managed pricing is, the icon files (the icon id Roblox holds is compared), the store page of a product off sale, and a price Roblox leaves out;
+- `shop/live`: the icon files (the icon id Roblox holds is compared) and a price Roblox leaves out;
 - `meta/live`: the cookie-only fields unless a cookie is given (`--cookie`, `RBX_COOKIE` or `--auto-cookie`; `rbx check` never asks for one), the fields Roblox returns from no endpoint, and the media.
 
 Rows are `tool/check [env]`; without `--env` they read `[default]`.

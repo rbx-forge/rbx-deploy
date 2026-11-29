@@ -62,7 +62,6 @@ fn pass(price: Option<u64>) -> PassConfig {
         description: None,
         icon: None,
         for_sale: true,
-        regional_pricing: false,
         managed_pricing: None,
         create_gift: false,
         path: None,
@@ -86,9 +85,7 @@ fn product(price: u64) -> ProductConfig {
         description: None,
         icon: None,
         for_sale: true,
-        regional_pricing: false,
         managed_pricing: None,
-        store_page: false,
         create_gift: false,
         path: None,
     }
@@ -103,7 +100,6 @@ fn pass_lock(price: Option<u64>) -> PassLock {
         icon_asset_id: None,
         icon_hash: None,
         for_sale: true,
-        regional_pricing: false,
         managed_pricing: None,
     }
 }
@@ -128,9 +124,7 @@ fn product_lock(price: u64) -> ProductLock {
         icon_asset_id: None,
         icon_hash: None,
         for_sale: true,
-        regional_pricing: false,
         managed_pricing: None,
-        store_page: false,
     }
 }
 
@@ -331,7 +325,6 @@ fn every_pass_field_that_diverges_is_named_in_the_update() {
     cfg.name = Some("VIP Deluxe".into());
     cfg.description = Some("all the perks".into());
     cfg.for_sale = false;
-    cfg.regional_pricing = true;
 
     let plan = build_sync_plan(
         &resources(vec![("VIP", cfg)], vec![], vec![]),
@@ -345,8 +338,7 @@ fn every_pass_field_that_diverges_is_named_in_the_update() {
         ["update VIP: name: VIP -> VIP Deluxe; \
           price: Some(499) -> Some(999); \
           description:  -> all the perks; \
-          for_sale: true -> false; \
-          regional_pricing: false -> true"]
+          for_sale: true -> false"]
     );
     assert_eq!(plan.summary(), "0 to create, 1 to update, 0 unchanged");
 }
@@ -379,8 +371,6 @@ fn every_product_field_that_diverges_is_named_in_the_update() {
     cfg.name = Some("100 Coins".into());
     cfg.description = Some("a pile".into());
     cfg.for_sale = false;
-    cfg.regional_pricing = true;
-    cfg.store_page = true;
 
     let plan = build_sync_plan(
         &resources(vec![], vec![], vec![("Coins", cfg)]),
@@ -394,9 +384,7 @@ fn every_product_field_that_diverges_is_named_in_the_update() {
         ["update Coins: name: Coins -> 100 Coins; \
           price: 99 -> 199; \
           description:  -> a pile; \
-          for_sale: true -> false; \
-          regional_pricing: false -> true; \
-          store_page: false -> true"]
+          for_sale: true -> false"]
     );
 }
 

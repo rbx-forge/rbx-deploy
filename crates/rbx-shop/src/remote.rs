@@ -6,10 +6,8 @@
 //! Roblox said. `icon_hash` is always `None` here: it hashes a local file,
 //! which Roblox knows nothing of.
 //!
-//! `prior` is the entry this one replaces, if any. It speaks for the fields
-//! Roblox does not report faithfully, so that a value nobody changed never
-//! reads as changed: regional pricing always, and a price or a store page
-//! Roblox leaves out.
+//! `prior` is the entry this one replaces, if any. It speaks for a price
+//! Roblox leaves out, so that a value nobody changed never reads as changed.
 
 use crate::api::models::{Badge, DeveloperProduct, GamePass};
 use crate::lockfile::{BadgeLock, PassLock, ProductLock};
@@ -29,16 +27,8 @@ pub(crate) fn pass_lock(pass: &GamePass, id: u64, prior: Option<&PassLock>) -> P
         icon_asset_id: pass.icon_asset_id,
         icon_hash: None,
         for_sale: pass.is_for_sale.unwrap_or(true),
-        // Regional pricing keeps whatever the lockfile last recorded (set by
-        // sync) rather than what the remote reports. The remote does report
-        // it, in `priceInformation.enabledFeatures`, but it reports it as on
-        // whenever managed pricing is on, since managed pricing subsumes it.
-        // Recording that against a config that says `regional_pricing =
-        // false` would show a change on every pull that no sync can settle.
-        regional_pricing: prior.is_some_and(|p| p.regional_pricing),
-        // Managed pricing takes the measured value instead, which is the
-        // point of reading it: a config that declares nothing raises no diff,
-        // so there is nothing to go phantom.
+        // The measured value: a config that declares no `managed_pricing`
+        // raises no diff, so there is nothing to go phantom.
         managed_pricing: pass.is_managed_pricing_enabled,
     }
 }
@@ -63,8 +53,6 @@ pub(crate) fn product_lock(
     id: u64,
     prior: Option<&ProductLock>,
 ) -> ProductLock {
-    let for_sale = product.is_for_sale.unwrap_or(true);
-    let on_store_page = product.store_page_enabled.unwrap_or(false);
     ProductLock {
         id,
         name: product.name.as_deref().unwrap_or("unnamed").to_string(),
@@ -76,17 +64,8 @@ pub(crate) fn product_lock(
         description: product.description.clone(),
         icon_asset_id: product.icon_image_asset_id,
         icon_hash: None,
-        for_sale,
-        regional_pricing: prior.is_some_and(|p| p.regional_pricing),
+        for_sale: product.is_for_sale.unwrap_or(true),
         managed_pricing: product.is_managed_pricing_enabled,
-        // A product off sale is never on the store page, whatever was asked:
-        // `sync` sends the page state the two fields imply. So off sale, the
-        // answer says nothing about `store_page` and the lockfile's stands.
-        // On sale, it is the setting itself.
-        store_page: match prior {
-            Some(prior) if !for_sale => prior.store_page,
-            _ => on_store_page,
-        },
     }
 }
 
@@ -107,7 +86,6 @@ mod tests {
             icon_asset_id: None,
             icon_hash: None,
             for_sale: true,
-            regional_pricing: true,
             managed_pricing: Some(false),
         }
     }
@@ -121,9 +99,7 @@ mod tests {
             icon_asset_id: None,
             icon_hash: None,
             for_sale: true,
-            regional_pricing: false,
             managed_pricing: Some(false),
-            store_page: true,
         }
     }
 
@@ -169,42 +145,5 @@ mod tests {
             99
         );
         assert_eq!(product_lock(&listed, 2, None).price, 0);
-    }
-
-    /// Off sale, Roblox answers `storePageEnabled: false` for a product the
-    /// config still wants on the page once it is back on sale.
-    #[test]
-    fn the_store_page_of_a_product_off_sale_keeps_the_recorded_setting() {
-        let off_sale = product(json!({
-            "productId": 2, "name": "Coins", "isForSale": false, "storePageEnabled": false
-        }));
-
-        assert!(product_lock(&off_sale, 2, Some(&recorded_product())).store_page);
-        assert!(
-            !product_lock(&off_sale, 2, None).store_page,
-            "with nothing recorded, the answer is all there is"
-        );
-    }
-
-    /// On sale, the answer is the setting: taken off the page on the Creator
-    /// Dashboard, it reads as off.
-    #[test]
-    fn the_store_page_of_a_product_on_sale_is_what_roblox_says() {
-        let on_sale = product(json!({
-            "productId": 2, "name": "Coins", "isForSale": true, "storePageEnabled": false
-        }));
-
-        assert!(!product_lock(&on_sale, 2, Some(&recorded_product())).store_page);
-    }
-
-    #[test]
-    fn regional_pricing_is_always_the_recorded_one() {
-        let listed = pass(json!({
-            "gamePassId": 1, "name": "VIP",
-            "priceInformation": { "defaultPriceInRobux": 499, "enabledFeatures": [] }
-        }));
-
-        assert!(pass_lock(&listed, 1, Some(&recorded_pass())).regional_pricing);
-        assert!(!pass_lock(&listed, 1, None).regional_pricing);
     }
 }

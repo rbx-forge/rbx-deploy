@@ -349,7 +349,7 @@
           ]
         },
         "managed_pricing": {
-          "description": "Roblox's successor to `regional_pricing`: it bundles regional pricing with price optimization under one opt-in.\n\nTri-state on purpose. Roblox enables managed pricing by itself on passes, so a plain `false` default would make every sync turn off something nobody asked to turn off. Unset sends no field at all and leaves whatever Roblox has.",
+          "description": "Roblox's managed pricing: it bundles regional pricing with price optimization under one opt-in.\n\nTri-state on purpose. Roblox enables managed pricing by itself on passes, so a plain `false` default would make every sync turn off something nobody asked to turn off. Unset sends no field at all and leaves whatever Roblox has.",
           "type": [
             "boolean",
             "null"
@@ -374,10 +374,6 @@
           ],
           "format": "uint64",
           "minimum": 0.0
-        },
-        "regional_pricing": {
-          "description": "Deprecated by Roblox in favour of `managed_pricing`, which supersedes it. Kept because it is already in released configs. Not written when false: a config fresh from `init` would otherwise show the deprecated key and not its successor, which reads as pricing turned off.",
-          "type": "boolean"
         }
       }
     },
@@ -434,12 +430,6 @@
           ],
           "format": "uint64",
           "minimum": 0.0
-        },
-        "regional_pricing": {
-          "type": [
-            "boolean",
-            "null"
-          ]
         }
       }
     },
@@ -493,14 +483,6 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0.0
-        },
-        "regional_pricing": {
-          "description": "Deprecated by Roblox in favour of `managed_pricing`. See `PassConfig`. Not written when false: a config fresh from `init` would otherwise show the deprecated key and not its successor, which reads as pricing turned off.",
-          "type": "boolean"
-        },
-        "store_page": {
-          "default": false,
-          "type": "boolean"
         }
       }
     },
@@ -557,23 +539,11 @@
           ],
           "format": "uint64",
           "minimum": 0.0
-        },
-        "regional_pricing": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "store_page": {
-          "type": [
-            "boolean",
-            "null"
-          ]
         }
       }
     },
     "SettingsConfig": {
-      "description": "The `[settings]` table: defaults every resource inherits unless it overrides them.\n\nOne key so far, because only one field here has a default worth stating once. The others already have a sensible one baked in (`for_sale` is true, `store_page` is false), and repeating those per project would add a layer without removing any typing.",
+      "description": "The `[settings]` table: defaults every resource inherits unless it overrides them.\n\nOne key so far, because only one field here has a default worth stating once. The others already have a sensible one baked in (`for_sale` is true), and repeating those per project would add a layer without removing any typing.",
       "type": "object",
       "properties": {
         "default_managed_pricing": {

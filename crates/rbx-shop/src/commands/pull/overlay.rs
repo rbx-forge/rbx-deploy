@@ -276,9 +276,8 @@ impl Pullable for PassKind {
             description: lock.description.clone(),
             icon: None,
             for_sale: lock.for_sale,
-            regional_pricing: false,
-            // Not imported from the lock, the same way `regional_pricing` is
-            // not: a pulled config states no pricing intent of its own.
+            // Not imported from the lock: a pulled config states no pricing
+            // intent of its own.
             managed_pricing: None,
             create_gift: false,
             path: None,
@@ -311,7 +310,6 @@ impl Pullable for PassKind {
             && ov.description.is_none()
             && ov.icon.is_none()
             && ov.for_sale.is_none()
-            && ov.regional_pricing.is_none()
             && ov.path.is_none()
     }
 
@@ -459,7 +457,6 @@ impl Pullable for ProductKind {
             ("price", base.price != lock.price),
             ("description", base.description != lock.description),
             ("for_sale", base.for_sale != lock.for_sale),
-            ("store_page", base.store_page != lock.store_page),
         ])
     }
 
@@ -468,7 +465,6 @@ impl Pullable for ProductKind {
         base.price = lock.price;
         base.description = lock.description.clone();
         base.for_sale = lock.for_sale;
-        base.store_page = lock.store_page;
     }
 
     fn base_from_lock(key: &str, lock: &Self::Lock) -> Self::Cfg {
@@ -478,10 +474,8 @@ impl Pullable for ProductKind {
             description: lock.description.clone(),
             icon: None,
             for_sale: lock.for_sale,
-            regional_pricing: false,
             // See the pass above.
             managed_pricing: None,
-            store_page: lock.store_page,
             create_gift: false,
             path: None,
         }
@@ -493,7 +487,6 @@ impl Pullable for ProductKind {
             price: diverged(&base.price, &lock.price),
             description: diverged(&base.description, &lock.description).flatten(),
             for_sale: diverged(&base.for_sale, &lock.for_sale),
-            store_page: diverged(&base.store_page, &lock.store_page),
             ..Default::default()
         }
     }
@@ -504,7 +497,6 @@ impl Pullable for ProductKind {
             price: Some(lock.price),
             description: lock.description.clone(),
             for_sale: Some(lock.for_sale),
-            store_page: Some(lock.store_page),
             ..Default::default()
         }
     }
@@ -515,8 +507,6 @@ impl Pullable for ProductKind {
             && ov.description.is_none()
             && ov.icon.is_none()
             && ov.for_sale.is_none()
-            && ov.regional_pricing.is_none()
-            && ov.store_page.is_none()
             && ov.path.is_none()
     }
 
@@ -525,7 +515,6 @@ impl Pullable for ProductKind {
             || current.price != computed.price
             || current.description != computed.description
             || current.for_sale != computed.for_sale
-            || current.store_page != computed.store_page
     }
 
     fn overlay_fields(ov: &Self::Overlay) -> Vec<String> {
@@ -534,7 +523,6 @@ impl Pullable for ProductKind {
             ("price", ov.price.is_some()),
             ("description", ov.description.is_some()),
             ("for_sale", ov.for_sale.is_some()),
-            ("store_page", ov.store_page.is_some()),
         ])
     }
 }

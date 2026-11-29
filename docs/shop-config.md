@@ -40,7 +40,6 @@ price = 0
 | `icon` | path | | |
 | `for_sale` | bool | `true` | |
 | `managed_pricing` | bool | unset | Unset sends nothing. See [Pricing](shop.md#pricing) |
-| `regional_pricing` | bool | `false` | Deprecated by Roblox |
 | `create_gift` | bool | `false` | See [Gift products](shop.md#gift-products) |
 | `path` | string | | Codegen path for this item |
 
@@ -56,7 +55,11 @@ price = 0
 
 ## `[products.<key>]`
 
-As passes, with `price` **required**, plus `store_page` (bool, default `false`): show it on the store page.
+As passes, with `price` **required**.
+
+A product `rbx shop sync` creates starts as Not Listed in the Shop. Listing it is done in Creator Hub (Monetization > Shop): Roblox has no API for it.
+
+`regional_pricing` and `store_page` are refused with an error that names the table: Roblox removed both from its API. Use `managed_pricing` in place of the first, and delete the second.
 
 ## `[envs.<name>.*]`
 

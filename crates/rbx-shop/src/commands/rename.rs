@@ -186,7 +186,6 @@ mod tests {
             description: None,
             icon: None,
             for_sale: true,
-            regional_pricing: false,
             managed_pricing: None,
             create_gift: true,
             path: None,
@@ -202,7 +201,6 @@ mod tests {
             icon_asset_id: None,
             icon_hash: None,
             for_sale: true,
-            regional_pricing: false,
             managed_pricing: None,
         }
     }
@@ -216,9 +214,7 @@ mod tests {
             icon_asset_id: None,
             icon_hash: None,
             for_sale: true,
-            regional_pricing: false,
             managed_pricing: None,
-            store_page: false,
         }
     }
 
@@ -292,9 +288,7 @@ mod tests {
                     description: None,
                     icon: None,
                     for_sale: true,
-                    regional_pricing: false,
                     managed_pricing: None,
-                    store_page: false,
                     create_gift: false,
                     path: None,
                 },

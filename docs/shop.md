@@ -70,9 +70,8 @@ A product named `label` + a source's name **and with the same price** becomes th
 | --- | --- |
 | nothing | nothing: Roblox's setting stays |
 | `managed_pricing = true` / `false` | Roblox's managed pricing (regional pricing and price optimization) on or off |
-| `regional_pricing = true` | the older regional-pricing switch, deprecated by Roblox |
 
-Setting both is refused. `managed_pricing` has no default on purpose: Roblox enables it on passes by itself, and a `false` default would turn it off everywhere. To state it once:
+`managed_pricing` has no default on purpose: Roblox enables it on passes by itself, and a `false` default would turn it off everywhere. To state it once:
 
 ```toml
 [settings]
@@ -141,8 +140,8 @@ Every env is planned before the first one is written, and one confirmation cover
 
 What the plan compares the config with:
 
-- **Roblox**, for the name, description, price, `for_sale`, `enabled`, `store_page` and `managed_pricing` of every resource the lockfile tracks. The lockfile ties each key to a Roblox id, so a resource renamed on Roblox stays under its key.
-- **The lockfile**, for `regional_pricing`, which Roblox reports as on whenever managed pricing is, for icons, by content hash, and for what Roblox does not report of an item off sale: its store page, and its price when the listing leaves it out.
+- **Roblox**, for the name, description, price, `for_sale`, `enabled` and `managed_pricing` of every resource the lockfile tracks. The lockfile ties each key to a Roblox id, so a resource renamed on Roblox stays under its key.
+- **The lockfile**, for icons, by content hash, and for the price of an item off sale when the listing leaves it out.
 
 A resource made by hand on Roblox, which no lockfile entry tracks, is never touched: `rbx shop pull` adopts it. A resource the lockfile tracks and Roblox does not list keeps its entry and is named, so it is never created a second time.
 
@@ -241,7 +240,6 @@ What Roblox has, for one env.
 | `resources[].price` | integer | Absent when Roblox reports none |
 | `resources[].for_sale` | boolean | Passes and products |
 | `resources[].enabled` | boolean | Badges |
-| `resources[].store_page` | boolean | Products |
 | `resources[].icon_asset_id` | string | |
 | `resources[].managed_pricing`, `.pricing_features` | boolean, string[] | As Roblox reports them |
 
@@ -263,7 +261,7 @@ rbx shop show --flat           # one list with a type column
   "config_file": "rbxshop.toml",
   "env": "prod",
   "passes": {
-    "VIP": { "name": "VIP Pass", "price": 299, "for_sale": true, "regional_pricing": false, "create_gift": true }
+    "VIP": { "name": "VIP Pass", "price": 299, "for_sale": true, "create_gift": true }
   },
   "badges": {},
   "products": {}
@@ -278,7 +276,7 @@ rbx shop show --flat           # one list with a type column
 | `passes` / `badges` / `products` | object | Keyed by TOML key. Gift twins included |
 | `*.name` | string | The override. Absent when the key is the name |
 | `*.price` | integer | Absent on a free pass |
-| `*.for_sale`, `*.regional_pricing`, `*.create_gift`, `products.*.store_page`, `badges.*.enabled` | boolean | Always present |
+| `*.for_sale`, `*.create_gift`, `badges.*.enabled` | boolean | Always present |
 | `*.managed_pricing` | boolean | Absent when the file says nothing, which is not `false` |
 | `*.description`, `*.icon`, `*.path` | string | Absent if unset |
 
