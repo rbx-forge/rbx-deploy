@@ -58,6 +58,7 @@ impl RbxClient {
         icon_path: Option<&Path>,
         is_for_sale: bool,
         pricing: Pricing,
+        trial: Option<bool>,
     ) -> Result<GamePass> {
         let api_key = self.api_key_header()?.to_string();
         let url = {
@@ -82,6 +83,9 @@ impl RbxClient {
                 );
                 if let Some(p) = price {
                     form = form.text("price", p.to_string());
+                }
+                if let Some(trial) = trial {
+                    form = form.text("isTrialEnabled", trial.to_string());
                 }
                 if let Some(bytes) = &icon {
                     form = form.part("imageFile", icon_part(bytes));
@@ -128,6 +132,9 @@ impl RbxClient {
                 }
                 if let Some(for_sale) = update.is_for_sale {
                     form = form.text("isForSale", for_sale.to_string());
+                }
+                if let Some(trial) = update.trial {
+                    form = form.text("isTrialEnabled", trial.to_string());
                 }
                 if let Some(bytes) = &icon {
                     form = form.part("file", icon_part(bytes));

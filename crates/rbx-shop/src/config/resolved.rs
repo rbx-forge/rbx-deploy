@@ -24,6 +24,26 @@ pub struct ResolvedResources {
     pub products: BTreeMap<String, ProductConfig>,
 }
 
+impl ResolvedResources {
+    /// One line per pass that asks for a trial while off sale.
+    ///
+    /// A warning, not an error: Roblox accepts the setting and only offers the
+    /// trial once the pass is back on sale, so an owner taking a pass off for a
+    /// while has every reason to leave `trial` as it is.
+    pub fn trial_warnings(&self) -> Vec<String> {
+        self.passes
+            .iter()
+            .filter(|(_, pass)| pass.trial == Some(true) && !pass.for_sale)
+            .map(|(key, _)| {
+                format!(
+                    "pass '{key}' sets `trial = true` but is off sale: Roblox offers no trial \
+                     until it is back on sale."
+                )
+            })
+            .collect()
+    }
+}
+
 impl Config {
     /// Resolve `(passes, badges, products)` for a target env. When `env_name`
     /// is None or no overlay exists for the env, returns the base unchanged.
@@ -82,6 +102,11 @@ impl Config {
             }
             for product in resolved.products.values_mut() {
                 product.managed_pricing = product.managed_pricing.or(Some(default));
+            }
+        }
+        if let Some(default) = self.settings.default_trial {
+            for pass in resolved.passes.values_mut() {
+                pass.trial = pass.trial.or(Some(default));
             }
         }
 
@@ -374,6 +399,7 @@ universe_id = 0        # Your Roblox universe ID (omit if you always use --env)
 # own key wins, and an [envs.<name>] overlay wins over both.
 # [settings]
 # default_managed_pricing = true
+# default_trial = true     # passes only
 
 # Game Passes
 # [passes.VIP]
@@ -384,6 +410,8 @@ universe_id = 0        # Your Roblox universe ID (omit if you always use --env)
 # for_sale = true          # optional: defaults to true
 # managed_pricing = true   # optional: NO default. Unset leaves Roblox's own
 #                          # setting alone, which is not the same as false.
+# trial = true             # optional: NO default, like managed_pricing. A
+#                          # trial is only offered while the pass is on sale.
 # create_gift = false      # optional: derive a "GiftVIP" dev product twin
 # path = "shop.specials"   # optional: override codegen path
 

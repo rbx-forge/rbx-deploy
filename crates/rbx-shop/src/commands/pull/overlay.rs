@@ -279,6 +279,7 @@ impl Pullable for PassKind {
             // Not imported from the lock: a pulled config states no pricing
             // intent of its own.
             managed_pricing: None,
+            trial: None,
             create_gift: false,
             path: None,
         }

@@ -34,6 +34,7 @@ fn v2_round_trip() {
                     icon_hash: None,
                     for_sale: true,
                     managed_pricing: None,
+                    trial: None,
                 },
             )]),
             badges: BTreeMap::new(),

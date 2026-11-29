@@ -187,6 +187,7 @@ mod tests {
             icon: None,
             for_sale: true,
             managed_pricing: None,
+            trial: None,
             create_gift: true,
             path: None,
         }
@@ -202,6 +203,7 @@ mod tests {
             icon_hash: None,
             for_sale: true,
             managed_pricing: None,
+            trial: None,
         }
     }
 

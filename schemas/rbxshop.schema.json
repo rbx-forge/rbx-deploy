@@ -374,6 +374,13 @@
           ],
           "format": "uint64",
           "minimum": 0.0
+        },
+        "trial": {
+          "description": "Whether players can start a free trial of the pass, Roblox's `isTrialEnabled`. A trial is only offered while the pass is on sale.\n\nTri-state like `managed_pricing`: unset sends no field and leaves whatever Roblox has. Developer products have no trials, so the key exists on passes only.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       }
     },
@@ -430,6 +437,13 @@
           ],
           "format": "uint64",
           "minimum": 0.0
+        },
+        "trial": {
+          "description": "An env can turn the trial on or off for this pass but, as with `managed_pricing`, cannot put it back to unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       }
     },
@@ -543,11 +557,18 @@
       }
     },
     "SettingsConfig": {
-      "description": "The `[settings]` table: defaults every resource inherits unless it overrides them.\n\nOne key so far, because only one field here has a default worth stating once. The others already have a sensible one baked in (`for_sale` is true), and repeating those per project would add a layer without removing any typing.",
+      "description": "The `[settings]` table: defaults every resource inherits unless it overrides them.\n\nOnly the tri-state fields have a default here, because only they have no sensible one baked in. The others already do (`for_sale` is true), and repeating those per project would add a layer without removing any typing.",
       "type": "object",
       "properties": {
         "default_managed_pricing": {
           "description": "Managed pricing for every pass and product that states none of its own. An item's `managed_pricing`, and an env overlay's, both win over this.\n\nUnset here means what it means on an item: send no pricing field and leave Roblox's own setting alone. So this adds a third layer without adding a third state.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "default_trial": {
+          "description": "`trial` for every pass that states none of its own, with the same precedence and the same meaning of unset as `default_managed_pricing`. Developer products have no trials and ignore it.",
           "type": [
             "boolean",
             "null"

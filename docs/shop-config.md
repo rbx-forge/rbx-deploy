@@ -40,6 +40,7 @@ price = 0
 | `icon` | path | | |
 | `for_sale` | bool | `true` | |
 | `managed_pricing` | bool | unset | Unset sends nothing. See [Pricing](shop.md#pricing) |
+| `trial` | bool | unset | Free trials of the pass. Unset sends nothing; only offered while on sale. See [Trials](shop.md#trials) |
 | `create_gift` | bool | `false` | See [Gift products](shop.md#gift-products) |
 | `path` | string | | Codegen path for this item |
 
@@ -55,7 +56,7 @@ price = 0
 
 ## `[products.<key>]`
 
-As passes, with `price` **required**.
+As passes, with `price` **required** and no `trial`: developer products have no trials.
 
 A product `rbx shop sync` creates starts as Not Listed in the Shop. Listing it is done in Creator Hub (Monetization > Shop): Roblox has no API for it.
 
@@ -108,6 +109,7 @@ A product `rbx shop sync` creates starts as Not Listed in the Shop. Listing it i
 | Field | Type | Description |
 | --- | --- | --- |
 | `default_managed_pricing` | bool | `managed_pricing` for items that set none. See [Pricing](shop.md#pricing) |
+| `default_trial` | bool | `trial` for passes that set none. See [Trials](shop.md#trials) |
 
 ## `[include]`
 

@@ -123,6 +123,7 @@ pub async fn run(
                 // writing that back as a declared intent would commit every
                 // imported config to a setting its author never chose.
                 managed_pricing: None,
+                trial: None,
                 create_gift: false,
                 path: None,
             },
@@ -141,6 +142,7 @@ pub async fn run(
                 // value does belong. The config staying silent is what keeps
                 // it from showing as a change to apply.
                 managed_pricing: pass.is_managed_pricing_enabled,
+                trial: pass.is_trial_enabled,
             },
         );
     }

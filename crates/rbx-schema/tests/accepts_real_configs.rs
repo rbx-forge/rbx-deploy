@@ -235,6 +235,7 @@ key_prefix = "Gift"
 price = 499
 description = "Everything, forever."
 icon = "art/icons/vip.png"
+trial = true
 create_gift = true
 
 [badges.Welcome]

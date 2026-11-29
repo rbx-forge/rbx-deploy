@@ -116,6 +116,7 @@ mod tests {
                     icon_hash: None,
                     for_sale: true,
                     managed_pricing: None,
+                    trial: None,
                 },
             );
         lockfile.save(&dir.path().join(LOCKFILE_NAME)).unwrap();

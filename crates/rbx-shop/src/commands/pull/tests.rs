@@ -319,6 +319,7 @@ fn locked_pass(id: u64, name: &str, price: u64) -> PassLock {
         icon_hash: None,
         for_sale: true,
         managed_pricing: None,
+        trial: None,
     }
 }
 
@@ -768,6 +769,7 @@ fn gift_enabled_pass() -> PassConfig {
         icon: None,
         for_sale: true,
         managed_pricing: None,
+        trial: None,
         create_gift: true,
         path: None,
     }
@@ -851,6 +853,7 @@ fn pass_config(price: u64) -> PassConfig {
         icon: None,
         for_sale: true,
         managed_pricing: None,
+        trial: None,
         create_gift: false,
         path: None,
     }

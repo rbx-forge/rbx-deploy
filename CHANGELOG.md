@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`trial` on game passes in `rbxshop.toml`**, Roblox's free trials, which
+  players see from 2026-12-02. It works like `managed_pricing`: unset sends
+  nothing and leaves Roblox's setting alone, `true` or `false` turns trials on
+  or off, an env overlay can override it, and `[settings]` takes a
+  `default_trial`. Developer products have no trials. A trial is only offered
+  while the pass is on sale, so `sync` and `check` warn about `trial = true` on
+  a pass with `for_sale = false`, and still send it. In game code a trial
+  reads as a purchase: `MarketplaceService:GetPassOwnershipAsync` tells it
+  apart. `rbx shop show --json` and `rbx shop list --json` gain a `trial`
+  field on passes.
+
 ### Removed
 
 - **Breaking: `regional_pricing` and `store_page` in `rbxshop.toml`.** Roblox

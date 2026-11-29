@@ -355,10 +355,9 @@ impl IconsConfig {
 /// The `[settings]` table: defaults every resource inherits unless it
 /// overrides them.
 ///
-/// One key so far, because only one field here has a default worth stating
-/// once. The others already have a sensible one baked in (`for_sale` is
-/// true), and repeating those per project would add a layer without removing
-/// any typing.
+/// Only the tri-state fields have a default here, because only they have no
+/// sensible one baked in. The others already do (`for_sale` is true), and
+/// repeating those per project would add a layer without removing any typing.
 // No `deny_unknown_fields`: a config written by a newer release has to stay
 // loadable, so an unknown key is a warning and never a rejection here. The
 // next default added to this table would otherwise make every older binary
@@ -375,11 +374,16 @@ pub struct SettingsConfig {
     /// adding a third state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_managed_pricing: Option<bool>,
+    /// `trial` for every pass that states none of its own, with the same
+    /// precedence and the same meaning of unset as `default_managed_pricing`.
+    /// Developer products have no trials and ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_trial: Option<bool>,
 }
 
 impl SettingsConfig {
     pub fn is_default(&self) -> bool {
-        self.default_managed_pricing.is_none()
+        self.default_managed_pricing.is_none() && self.default_trial.is_none()
     }
 }
 

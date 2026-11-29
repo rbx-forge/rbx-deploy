@@ -38,6 +38,9 @@ pub struct GamePass {
     /// a response that does not carry it rather than "off".
     #[serde(rename = "isManagedPricingEnabled")]
     pub is_managed_pricing_enabled: Option<bool>,
+    /// Required in the creator-facing schema too, so the same holds.
+    #[serde(rename = "isTrialEnabled")]
+    pub is_trial_enabled: Option<bool>,
 }
 
 impl GamePass {

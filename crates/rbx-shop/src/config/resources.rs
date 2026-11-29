@@ -31,6 +31,14 @@ pub struct PassConfig {
     /// leaves whatever Roblox has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub managed_pricing: Option<bool>,
+    /// Whether players can start a free trial of the pass, Roblox's
+    /// `isTrialEnabled`. A trial is only offered while the pass is on sale.
+    ///
+    /// Tri-state like `managed_pricing`: unset sends no field and leaves
+    /// whatever Roblox has. Developer products have no trials, so the key
+    /// exists on passes only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial: Option<bool>,
     /// When true, an extra developer product is derived automatically at
     /// resolve time: same price/description/icon, name prefixed with
     /// `[gifts].label`. See `crate::gifts`.

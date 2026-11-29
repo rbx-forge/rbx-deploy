@@ -172,7 +172,7 @@ price = 499
     config.save_in_place(&path).unwrap();
 
     let after = read(&path);
-    for noise in ["for_sale", "managed_pricing", "create_gift"] {
+    for noise in ["for_sale", "managed_pricing", "trial", "create_gift"] {
         assert!(!after.contains(noise), "wrote a default: {noise}\n{after}");
     }
 }
@@ -192,9 +192,11 @@ price = 499
 
     let mut config = Config::load(&path).unwrap();
     config.passes.get_mut("VIP").unwrap().for_sale = false;
+    config.passes.get_mut("VIP").unwrap().trial = Some(true);
     config.save_in_place(&path).unwrap();
 
     assert!(read(&path).contains("for_sale = false"));
+    assert!(read(&path).contains("trial = true"));
 }
 
 /// A default the user wrote out explicitly is theirs to keep: updating it in

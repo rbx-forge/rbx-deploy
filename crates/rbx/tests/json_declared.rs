@@ -39,6 +39,7 @@ universe_id = 5544332211
 name = "VIP Pass"
 price = 199
 description = "the good one"
+trial = true
 
 [passes.starter]
 for_sale = false
@@ -107,6 +108,7 @@ fn shop_show_emits_a_document_on_stdout_and_its_warning_on_stderr() {
     assert_eq!(doc["experience"]["universe_id"], "5544332211");
     assert_eq!(doc["passes"]["vip"]["name"], "VIP Pass");
     assert_eq!(doc["passes"]["vip"]["price"], 199);
+    assert_eq!(doc["passes"]["vip"]["trial"], true);
     assert_eq!(doc["passes"]["starter"]["for_sale"], false);
     assert_eq!(doc["badges"]["retired"]["enabled"], false);
     assert_eq!(doc["products"]["coins_100"]["managed_pricing"], true);

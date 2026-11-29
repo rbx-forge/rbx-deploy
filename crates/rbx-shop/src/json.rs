@@ -99,9 +99,13 @@ pub struct Pass {
     pub for_sale: bool,
     /// **Absent** when the file states no managed pricing, which is not the
     /// same as `false`: absent leaves Roblox's own setting alone, `false`
-    /// turns it off. The only boolean here that can be missing.
+    /// turns it off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_pricing: Option<bool>,
+    /// **Absent** when the file states no `trial`, with the same meaning as
+    /// an absent `managed_pricing`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<bool>,
     pub create_gift: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -161,6 +165,7 @@ impl From<&PassConfig> for Pass {
             price: pass.price,
             for_sale: pass.for_sale,
             managed_pricing: pass.managed_pricing,
+            trial: pass.trial,
             create_gift: pass.create_gift,
             description: pass.description.clone(),
             icon: icon(pass.icon.as_deref()),
@@ -293,6 +298,10 @@ pub struct Resource {
     /// "did my config actually land".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_pricing: Option<bool>,
+    /// Passes only: whether Roblox has trials on for this one, reported like
+    /// `managed_pricing`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<bool>,
     /// Which pricing automations Roblox lists as active, verbatim: any of
     /// `RegionalPricing`, `PriceOptimization`, `UserFixedPrice`.
     ///
@@ -316,6 +325,7 @@ impl From<&GamePass> for Resource {
             price: pass.price(),
             for_sale: pass.is_for_sale,
             managed_pricing: pass.is_managed_pricing_enabled,
+            trial: pass.is_trial_enabled,
             pricing_features: pass
                 .price_information
                 .as_ref()
@@ -399,6 +409,7 @@ icon = "icons/vip.png"
 
 [passes.starter]
 for_sale = false
+trial = false
 
 [badges.first_win]
 name = "First Win"
@@ -440,6 +451,11 @@ price = 10
         assert_eq!(doc["passes"]["vip"]["for_sale"], true);
         assert_eq!(doc["passes"]["vip"]["icon"], "icons/vip.png");
         assert_eq!(doc["passes"]["starter"]["for_sale"], false);
+        assert_eq!(doc["passes"]["starter"]["trial"], false);
+        assert!(
+            doc["passes"]["vip"].get("trial").is_none(),
+            "an unset trial is absent, not false"
+        );
         assert_eq!(doc["badges"]["first_win"]["enabled"], true);
         assert_eq!(doc["products"]["coins_100"]["price"], 50);
         assert_eq!(doc["products"]["coins_100"]["managed_pricing"], true);

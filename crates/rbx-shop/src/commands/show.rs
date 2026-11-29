@@ -115,10 +115,7 @@ fn show_flat(res: &ResolvedResources, sort: ShowSort) {
             name: resolve_name(p.name.as_deref(), key).to_string(),
             price_sort: p.for_sale.then_some(p.price).flatten(),
             price_str: price_cell(p.price, p.for_sale),
-            flags: flags_cell(&[
-                ("managed", p.managed_pricing == Some(true)),
-                ("managed:off", p.managed_pricing == Some(false)),
-            ]),
+            flags: flags_cell(&pass_flags(p)),
         });
     }
     for (key, p) in &res.products {
@@ -195,6 +192,15 @@ fn price_cell(price: Option<u64>, for_sale: bool) -> String {
     }
 }
 
+fn pass_flags(p: &PassConfig) -> [(&'static str, bool); 4] {
+    [
+        ("managed", p.managed_pricing == Some(true)),
+        ("managed:off", p.managed_pricing == Some(false)),
+        ("trial", p.trial == Some(true)),
+        ("trial:off", p.trial == Some(false)),
+    ]
+}
+
 fn flags_cell(parts: &[(&str, bool)]) -> String {
     let on: Vec<&str> = parts
         .iter()
@@ -269,10 +275,7 @@ fn show_passes(res: &ResolvedResources, sort: ShowSort) {
             "  {:<w$}  {:>10}  {}",
             name.cyan(),
             price_cell(*price, p.for_sale),
-            flags_cell(&[
-                ("managed", p.managed_pricing == Some(true)),
-                ("managed:off", p.managed_pricing == Some(false)),
-            ]),
+            flags_cell(&pass_flags(p)),
             w = w
         );
         println!("{}", line.trim_end());
