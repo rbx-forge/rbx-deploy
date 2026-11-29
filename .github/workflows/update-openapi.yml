@@ -2,8 +2,8 @@ name: Update OpenAPI spec
 
 # Refreshes the vendored Roblox OpenAPI document and opens a pull request when
 # it changed. The PR is the early warning: if Roblox moved or removed an
-# endpoint we call, the drift test fails and the failure is quoted in the PR
-# body for a human to read.
+# endpoint we call, or changed a field we send or read, the drift test fails
+# and the failure is quoted in the PR body for a human to read.
 #
 # This never pushes to main. Every change to spec/ arrives as a reviewable PR.
 
@@ -134,11 +134,11 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ steps.drift.outputs.exit }}" = "0" ]; then
-            verdict="The drift check **passed**: every endpoint this workspace calls is still present in the refreshed document."
-            action="Review the diff for changes this check cannot see (renamed response fields, new required parameters, changed enum values) then merge."
+            verdict="The drift check **passed**: the refreshed document still describes every endpoint, request field and response field the check covers."
+            action="Review the diff for changes this check cannot see (changed enum values, a changed meaning behind the same name) then merge."
           else
-            verdict="The drift check **FAILED**. At least one endpoint this workspace calls is gone from the refreshed document."
-            action="Do not merge until a human has decided what to do. Read the failure below: it names the missing path, the call sites that use it, and the closest paths Roblox still documents."
+            verdict="The drift check **FAILED**: the refreshed document disagrees with something this workspace calls, sends or reads."
+            action="Do not merge until a human has decided what to do. Read the failure below: it names the endpoint or field, where the code uses it, and the ways out."
           fi
           {
             echo "## Vendored Roblox OpenAPI document refreshed"
@@ -154,10 +154,12 @@ jobs:
             echo "This PR is an *alarm*, not a fix. Roblox changed the document; whether that"
             echo "breaks us is a judgement call this automation cannot make. $action"
             echo
-            echo "Note that the drift check only verifies that endpoint **paths** still exist."
-            echo "It cannot see a renamed or retyped response field, which is the other way a"
-            echo "Roblox change turns into \`Failed to parse response\` for users. The diff on"
-            echo "\`spec/openapi.json\` is the place to look for those."
+            echo "The drift check verifies the endpoint paths this workspace calls, the request"
+            echo "bodies and forms it sends (including any field a route newly documents, which"
+            echo "must be sent or declined) and the response fields it reads, for the routes"
+            echo "listed in \`crates/rbx-spec-drift\`. It compares against what Roblox documents,"
+            echo "not what Roblox does, and a route outside those lists is checked for its path"
+            echo "only. The diff on \`spec/openapi.json\` is the place to look for the rest."
             echo
             echo "<details><summary>Drift check output</summary>"
             echo
