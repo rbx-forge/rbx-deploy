@@ -723,6 +723,81 @@ async fn an_overlay_that_no_longer_diverges_leaves_the_file_with_it() {
     assert_eq!(shop.env_lock_named("dev").passes["VIP"].id, 111);
 }
 
+/// `trial` is intent, not remote state: pull never writes it. An overlay that
+/// only says `trial = false` diverges from nothing pull compares, and still
+/// has to survive the pull, table and all.
+#[tokio::test]
+async fn a_hand_written_trial_overlay_survives_a_pull() {
+    let shop = Pulled::new(
+        "[experience]
+universe_id = 66778899001
+
+[passes.VIP]
+price = 499
+
+[envs.dev.passes.VIP]
+trial = false
+",
+    );
+    shop.write(
+        "rbxplace.toml",
+        &format!(
+            "[dev]
+universe_id = {UNIVERSE}
+"
+        ),
+    );
+    let server = MockServer::start().await;
+    mount_remote(&server, 499).await;
+
+    shop.pull_env(&server, "dev").await.unwrap();
+
+    let after = shop.contents();
+    assert!(after.contains("[envs.dev.passes.VIP]"), "{after}");
+    assert!(after.contains("trial = false"), "{after}");
+}
+
+/// When the remote catches up, the managed field leaves the overlay and the
+/// hand-written one stays.
+#[tokio::test]
+async fn a_caught_up_price_leaves_the_overlay_and_the_trial_stays() {
+    let shop = Pulled::new(
+        "[experience]
+universe_id = 66778899001
+
+[passes.VIP]
+price = 499
+
+[envs.dev.passes.VIP]
+price = 1
+trial = false
+",
+    );
+    shop.write(
+        "rbxplace.toml",
+        &format!(
+            "[dev]
+universe_id = {UNIVERSE}
+"
+        ),
+    );
+    let server = MockServer::start().await;
+    mount_remote(&server, 499).await;
+
+    shop.pull_env(&server, "dev").await.unwrap();
+
+    let after = shop.contents();
+    assert!(
+        !after.contains(
+            "price = 1
+"
+        ),
+        "{after}"
+    );
+    assert!(after.contains("[envs.dev.passes.VIP]"), "{after}");
+    assert!(after.contains("trial = false"), "{after}");
+}
+
 // ── multi-file configs ──
 
 const MAIN_WITH_INCLUDE: &str = "\

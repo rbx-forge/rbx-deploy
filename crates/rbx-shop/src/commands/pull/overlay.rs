@@ -77,6 +77,10 @@ pub(super) trait Pullable {
     /// Whether the overlay carries nothing at all, including the fields pull
     /// never writes, since an overlay the user hand-wrote still counts.
     fn overlay_is_empty(overlay: &Self::Overlay) -> bool;
+    /// Copy the fields pull never writes (icon, path, pricing and trial
+    /// intent, gift twin) from the overlay on disk onto the computed one, so a
+    /// pull that rewrites the managed fields keeps what the user wrote by hand.
+    fn keep_hand_written(current: &Self::Overlay, computed: &mut Self::Overlay);
     /// Whether the overlay already on disk says something different from the
     /// one just computed, across the fields pull manages.
     fn overlay_diverges(current: &Self::Overlay, computed: &Self::Overlay) -> bool;
@@ -134,7 +138,10 @@ pub(super) fn compute_config_changes<K: Pullable>(
             .cloned()
             .unwrap_or_default();
 
-        if K::overlay_is_empty(&computed) {
+        let mut kept = computed.clone();
+        K::keep_hand_written(&current, &mut kept);
+
+        if K::overlay_is_empty(&kept) {
             // The env caught up with base, so the overlay that used to record
             // the divergence is now noise.
             if !K::overlay_is_empty(&current) {
@@ -144,11 +151,15 @@ pub(super) fn compute_config_changes<K: Pullable>(
                 });
             }
         } else if K::overlay_diverges(&current, &computed) {
+            // When only hand-written fields are left, the update is the
+            // managed fields leaving the overlay: name those.
+            let mut fields = K::overlay_fields(&computed);
+            if fields.is_empty() {
+                fields = K::overlay_fields(&current);
+            }
             out.push(ConfigChange {
                 key: key.clone(),
-                kind: ChangeKind::OverlayDiverged {
-                    fields: K::overlay_fields(&computed),
-                },
+                kind: ChangeKind::OverlayDiverged { fields },
             });
         }
     }
@@ -181,13 +192,16 @@ pub(super) fn apply_config_changes<K: Pullable>(
                     K::write_base(base, key, lock);
                 } else {
                     let base = K::base(&files[idx].config)[key].clone();
-                    let computed = K::overlay_from_base(&base, key, lock);
+                    let mut computed = K::overlay_from_base(&base, key, lock);
                     // A new overlay is co-located with the base it overrides,
                     // rather than always landing in the main file.
                     let owner = find_overlay_owner(files, K::KIND, env, key).unwrap_or(idx);
                     let entries = K::overlay_entries(
                         files[owner].config.envs.entry(env.to_string()).or_default(),
                     );
+                    if let Some(current) = entries.get(key) {
+                        K::keep_hand_written(current, &mut computed);
+                    }
                     if K::overlay_is_empty(&computed) {
                         entries.remove(key);
                     } else {
@@ -311,7 +325,18 @@ impl Pullable for PassKind {
             && ov.description.is_none()
             && ov.icon.is_none()
             && ov.for_sale.is_none()
+            && ov.managed_pricing.is_none()
+            && ov.trial.is_none()
+            && ov.create_gift.is_none()
             && ov.path.is_none()
+    }
+
+    fn keep_hand_written(current: &Self::Overlay, computed: &mut Self::Overlay) {
+        computed.icon.clone_from(&current.icon);
+        computed.managed_pricing = current.managed_pricing;
+        computed.trial = current.trial;
+        computed.create_gift = current.create_gift;
+        computed.path.clone_from(&current.path);
     }
 
     fn overlay_diverges(current: &Self::Overlay, computed: &Self::Overlay) -> bool {
@@ -403,6 +428,11 @@ impl Pullable for BadgeKind {
             && ov.icon.is_none()
             && ov.enabled.is_none()
             && ov.path.is_none()
+    }
+
+    fn keep_hand_written(current: &Self::Overlay, computed: &mut Self::Overlay) {
+        computed.icon.clone_from(&current.icon);
+        computed.path.clone_from(&current.path);
     }
 
     fn overlay_diverges(current: &Self::Overlay, computed: &Self::Overlay) -> bool {
@@ -508,7 +538,16 @@ impl Pullable for ProductKind {
             && ov.description.is_none()
             && ov.icon.is_none()
             && ov.for_sale.is_none()
+            && ov.managed_pricing.is_none()
+            && ov.create_gift.is_none()
             && ov.path.is_none()
+    }
+
+    fn keep_hand_written(current: &Self::Overlay, computed: &mut Self::Overlay) {
+        computed.icon.clone_from(&current.icon);
+        computed.managed_pricing = current.managed_pricing;
+        computed.create_gift = current.create_gift;
+        computed.path.clone_from(&current.path);
     }
 
     fn overlay_diverges(current: &Self::Overlay, computed: &Self::Overlay) -> bool {

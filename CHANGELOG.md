@@ -51,6 +51,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`rbx shop pull --env <name>` keeps what an env overlay says by hand.**
+  A pull rewrote the overlay of a pass, product or badge from the remote
+  alone, so `trial`, `managed_pricing`, `create_gift`, `icon` and `path`,
+  which pull never writes, were dropped, and an overlay holding only those
+  was removed without a line in the report.
+- **A product Roblox refuses to take off sale says where its Shop listing
+  is.** A product listed in the Shop cannot leave sale, and with
+  `storePageEnabled` gone there is no API to unlist it, so `sync` now names
+  Creator Hub (Monetization > Shop) instead of only Roblox's
+  `InvalidIsForSale`.
 - **An unknown key in a pass or product table of `rbxshop.toml` is named on
   stderr** instead of being ignored in silence, in env overlays and included
   files too, and the warning says when the key belongs to another kind
