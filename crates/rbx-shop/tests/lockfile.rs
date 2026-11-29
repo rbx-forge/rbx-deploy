@@ -33,7 +33,6 @@ fn v2_round_trip() {
                     icon_asset_id: None,
                     icon_hash: None,
                     for_sale: true,
-                    regional_pricing: false,
                     managed_pricing: None,
                 },
             )]),
@@ -77,13 +76,56 @@ fn product_lock_round_trip() {
         icon_asset_id: None,
         icon_hash: None,
         for_sale: true,
-        regional_pricing: false,
         managed_pricing: None,
-        store_page: false,
     };
     let serialized = toml::to_string(&lock).unwrap();
     let parsed: ProductLock = toml::from_str(&serialized).unwrap();
     assert_eq!(parsed, lock);
+}
+
+/// A lockfile written before `regional_pricing` and `store_page` were removed
+/// still carries both. It has to load as it is, and lose them on the next
+/// write rather than carry them forward.
+#[test]
+fn a_lockfile_with_the_removed_keys_loads_and_drops_them_on_save() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("rbxshop.lock.toml");
+    std::fs::write(
+        &path,
+        r#"version = 2
+
+[envs.dev]
+universe_id = 100
+
+[envs.dev.passes.VIP]
+id = 1
+name = "VIP"
+price = 499
+for_sale = true
+regional_pricing = true
+
+[envs.dev.products.Coins]
+id = 2
+name = "Coins"
+price = 99
+for_sale = true
+regional_pricing = false
+store_page = true
+"#,
+    )
+    .unwrap();
+
+    let lockfile = Lockfile::load(&path).unwrap();
+    let env = &lockfile.envs["dev"];
+    assert_eq!(env.passes["VIP"].price, Some(499));
+    assert_eq!(env.products["Coins"].price, 99);
+
+    lockfile.save(&path).unwrap();
+    let written = std::fs::read_to_string(&path).unwrap();
+    for removed in ["regional_pricing", "store_page"] {
+        assert!(!written.contains(removed), "{removed} survived:\n{written}");
+    }
+    assert_eq!(Lockfile::load(&path).unwrap(), lockfile);
 }
 
 #[test]

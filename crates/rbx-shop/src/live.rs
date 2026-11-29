@@ -244,11 +244,8 @@ pub(crate) fn compare_read(env_lock: &EnvLock, remote: &RemoteLocks) -> LiveRepo
     LiveReport {
         differences: out,
         not_compared: vec![
-            "regional_pricing: Roblox reports it as on whenever managed pricing is".to_string(),
             "icon files: the comparison is on the icon id Roblox holds".to_string(),
-            "store_page of a product off sale, and a price Roblox leaves out: the lockfile's \
-             stands"
-                .to_string(),
+            "a price Roblox leaves out: the lockfile's stands".to_string(),
         ],
     }
 }
@@ -265,8 +262,6 @@ fn compare_pass(key: &str, locked: &PassLock, live: &PassLock, out: &mut Vec<Dif
         // A hash of the local file: Roblox knows nothing of it.
         icon_hash: _,
         for_sale,
-        // Kept from the lockfile on both sides: see `not_compared`.
-        regional_pricing: _,
         managed_pricing,
     } = locked;
     let mut field = Field::new(ResourceKind::Pass, key, out);
@@ -288,9 +283,7 @@ fn compare_product(key: &str, locked: &ProductLock, live: &ProductLock, out: &mu
         icon_asset_id,
         icon_hash: _,
         for_sale,
-        regional_pricing: _,
         managed_pricing,
-        store_page,
     } = locked;
     let mut field = Field::new(ResourceKind::Product, key, out);
     field.check("name", name, &live.name);
@@ -299,7 +292,6 @@ fn compare_product(key: &str, locked: &ProductLock, live: &ProductLock, out: &mu
     field.check("icon", icon_asset_id, &live.icon_asset_id);
     field.check("for_sale", for_sale, &live.for_sale);
     field.recorded("managed_pricing", managed_pricing, &live.managed_pricing);
-    field.check("store_page", store_page, &live.store_page);
 }
 
 /// As `compare_pass`.

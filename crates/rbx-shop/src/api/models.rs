@@ -11,8 +11,7 @@ pub struct PriceInformation {
     /// kept as strings so an addition on Roblox's side does not fail the
     /// whole deserialization.
     ///
-    /// This is the only place the remote reports regional pricing: there is
-    /// no `isRegionalPricingEnabled` in any response.
+    /// This is the only place the remote reports regional pricing.
     /// Reported verbatim rather than reduced to a boolean per feature. Which
     /// automation managed pricing turns on is Roblox's call, so the useful
     /// answer is the list it gives, and `shop list --json` passes it through
@@ -92,8 +91,6 @@ pub struct DeveloperProduct {
     pub icon_image_asset_id: Option<u64>,
     #[serde(rename = "isForSale")]
     pub is_for_sale: Option<bool>,
-    #[serde(rename = "storePageEnabled")]
-    pub store_page_enabled: Option<bool>,
     #[serde(rename = "priceInformation")]
     pub price_information: Option<PriceInformation>,
     /// See `GamePass::is_managed_pricing_enabled`.

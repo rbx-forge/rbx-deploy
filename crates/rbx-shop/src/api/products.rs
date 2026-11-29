@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use rbx_core::api::{execute_create_with_retry_policy, execute_with_retry_policy};
 use reqwest::multipart;
 
@@ -111,39 +111,6 @@ impl RbxClient {
             ))
         };
 
-        // The API validates isForSale against the CURRENT remote state, not the
-        // state being sent. So setting isForSale=false while the product is
-        // currently on the store page fails with InvalidIsForSale, even if
-        // storePageEnabled=false is sent in the same request.
-        // Workaround: first remove from store page, then set off sale. Only
-        // when this update takes the product off sale: one that is off sale
-        // already needs nothing, and sending `isForSale=true` to it would put
-        // it back on sale for the length of the call.
-        if update.is_for_sale == Some(false) {
-            // An update sets fields to fixed values, so sending it twice lands
-            // the same state: the full retry is safe here, unlike a create.
-            execute_with_retry_policy(
-                || async {
-                    let disable_store_form = multipart::Form::new()
-                        .text("isForSale", "true")
-                        .text("storePageEnabled", "false");
-                    Ok(self
-                        .client
-                        .patch(&url)
-                        .header("x-api-key", &api_key)
-                        .multipart(disable_store_form)
-                        .send()
-                        .await?)
-                },
-                &WRITE_POLICY,
-            )
-            .await
-            // Context rather than a bespoke message: the status stays
-            // recoverable, and "which call failed" is what the sentence
-            // was actually adding.
-            .context("disabling the store page")?;
-        }
-
         let icon = update
             .icon
             .map(|path| rbx_core::image::process_image(path, self.bleed))
@@ -163,9 +130,6 @@ impl RbxClient {
                 }
                 if let Some(for_sale) = update.is_for_sale {
                     form = form.text("isForSale", for_sale.to_string());
-                }
-                if let Some(store_page) = update.store_page {
-                    form = form.text("storePageEnabled", store_page.to_string());
                 }
                 if let Some(bytes) = &icon {
                     form = form.part("imageFile", icon_part(bytes));
@@ -317,7 +281,7 @@ mod tests {
             .await;
 
         let created = client(&server)
-            .create_developer_product("Gems", None, 100, None, true, Pricing::Regional(false))
+            .create_developer_product("Gems", None, 100, None, true, Pricing::Untouched)
             .await
             .unwrap();
         assert_eq!(created.id, Some(99));
@@ -346,7 +310,7 @@ mod tests {
             .await;
 
         let created = client(&server)
-            .create_developer_product("Gems", None, 100, None, true, Pricing::Regional(false))
+            .create_developer_product("Gems", None, 100, None, true, Pricing::Untouched)
             .await
             .unwrap();
         assert_eq!(created.id, Some(99));
@@ -367,7 +331,7 @@ mod tests {
             .await;
 
         assert!(client(&server)
-            .create_developer_product("Gems", None, 100, None, true, Pricing::Regional(false))
+            .create_developer_product("Gems", None, 100, None, true, Pricing::Untouched)
             .await
             .is_err());
         assert_eq!(server.received_requests().await.unwrap().len(), 1);
@@ -388,7 +352,7 @@ mod tests {
             .await;
 
         assert!(client(&server)
-            .create_developer_product("Gems", None, 100, None, true, Pricing::Regional(false))
+            .create_developer_product("Gems", None, 100, None, true, Pricing::Untouched)
             .await
             .is_err());
     }

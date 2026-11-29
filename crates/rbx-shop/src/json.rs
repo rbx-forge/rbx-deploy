@@ -97,7 +97,6 @@ pub struct Pass {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub price: Option<u64>,
     pub for_sale: bool,
-    pub regional_pricing: bool,
     /// **Absent** when the file states no managed pricing, which is not the
     /// same as `false`: absent leaves Roblox's own setting alone, `false`
     /// turns it off. The only boolean here that can be missing.
@@ -138,11 +137,9 @@ pub struct Product {
     /// file, so there is no "unset" state to report.
     pub price: u64,
     pub for_sale: bool,
-    pub regional_pricing: bool,
     /// See `Pass::managed_pricing`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub managed_pricing: Option<bool>,
-    pub store_page: bool,
     pub create_gift: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -163,7 +160,6 @@ impl From<&PassConfig> for Pass {
             name: pass.name.clone(),
             price: pass.price,
             for_sale: pass.for_sale,
-            regional_pricing: pass.regional_pricing,
             managed_pricing: pass.managed_pricing,
             create_gift: pass.create_gift,
             description: pass.description.clone(),
@@ -191,9 +187,7 @@ impl From<&ProductConfig> for Product {
             name: product.name.clone(),
             price: product.price,
             for_sale: product.for_sale,
-            regional_pricing: product.regional_pricing,
             managed_pricing: product.managed_pricing,
-            store_page: product.store_page,
             create_gift: product.create_gift,
             description: product.description.clone(),
             icon: icon(product.icon.as_deref()),
@@ -294,9 +288,6 @@ pub struct Resource {
     /// Badges only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
-    /// Developer products only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub store_page: Option<bool>,
     /// Passes and products: whether Roblox has managed pricing on for this
     /// one. Reported rather than declared, so this is the live answer to
     /// "did my config actually land".
@@ -356,7 +347,6 @@ impl From<&DeveloperProduct> for Resource {
             description: product.description.clone(),
             price: product.price(),
             for_sale: product.is_for_sale,
-            store_page: product.store_page_enabled,
             managed_pricing: product.is_managed_pricing_enabled,
             pricing_features: product
                 .price_information
@@ -415,7 +405,7 @@ name = "First Win"
 
 [products.coins_100]
 price = 50
-store_page = true
+managed_pricing = true
 
 [envs.prod.passes.vip]
 price = 299
@@ -452,7 +442,7 @@ price = 10
         assert_eq!(doc["passes"]["starter"]["for_sale"], false);
         assert_eq!(doc["badges"]["first_win"]["enabled"], true);
         assert_eq!(doc["products"]["coins_100"]["price"], 50);
-        assert_eq!(doc["products"]["coins_100"]["store_page"], true);
+        assert_eq!(doc["products"]["coins_100"]["managed_pricing"], true);
     }
 
     /// The word `rbx check --json` owns. A declared-state document says
@@ -588,22 +578,19 @@ price = 10
     /// filter reads all three without tripping over a field that would have
     /// been `null`.
     #[test]
-    fn a_badge_row_has_no_price_and_a_product_row_has_a_store_page() {
+    fn a_badge_row_has_no_price_and_a_product_row_has_no_enabled() {
         let badge: RemoteBadge =
             serde_json::from_str(r#"{"id":7,"name":"First Win","enabled":true}"#).expect("fixture");
         let badge = parsed(&Resource::from(&badge));
         assert_eq!(badge["enabled"], true);
         assert!(badge.get("price").is_none(), "{badge}");
-        assert!(badge.get("store_page").is_none(), "{badge}");
 
         let product: DeveloperProduct = serde_json::from_str(
-            r#"{"productId":9,"name":"Coins","storePageEnabled":false,
-                "priceInformation":{"defaultPriceInRobux":50}}"#,
+            r#"{"productId":9,"name":"Coins","priceInformation":{"defaultPriceInRobux":50}}"#,
         )
         .expect("fixture");
         let product = parsed(&Resource::from(&product));
         assert_eq!(product["price"], 50);
-        assert_eq!(product["store_page"], false);
         assert!(product.get("enabled").is_none(), "{product}");
     }
 }

@@ -256,7 +256,6 @@ async fn plan_env(
 ) -> Result<PlannedEnv> {
     let resources = config.resolve_env(Some(&env_target.name))?;
     Config::validate_icon_paths(&resources, config_dir)?;
-    Config::validate_pricing(&resources)?;
 
     // The env's lock section as recorded, or a fresh one if it has none.
     let recorded = lockfile
@@ -733,7 +732,7 @@ impl Appliable for PassKind {
                 cfg.price,
                 icon,
                 cfg.for_sale,
-                Pricing::from_config(cfg.regional_pricing, cfg.managed_pricing),
+                Pricing::from_config(cfg.managed_pricing),
             )
             .await?;
         Ok(PassLock {
@@ -744,7 +743,6 @@ impl Appliable for PassKind {
             icon_asset_id: result.icon_asset_id,
             icon_hash,
             for_sale: cfg.for_sale,
-            regional_pricing: cfg.regional_pricing,
             // What Roblox reports back, not what was asked: a pass Roblox
             // opted in by itself records as on even when the config is silent.
             managed_pricing: result.is_managed_pricing_enabled,
@@ -776,8 +774,7 @@ impl Appliable for PassKind {
                 .then_some(cfg.price)
                 .flatten(),
             is_for_sale: for_sale_changed.then_some(cfg.for_sale),
-            pricing: pricing_update(changes, cfg.regional_pricing, cfg.managed_pricing),
-            store_page: None,
+            pricing: pricing_update(changes, cfg.managed_pricing),
             icon: send_icon,
         };
 
@@ -793,7 +790,6 @@ impl Appliable for PassKind {
             icon_asset_id: result.icon_asset_id.or(prior.icon_asset_id),
             icon_hash: icon_hash.or(prior.icon_hash),
             for_sale: cfg.for_sale,
-            regional_pricing: cfg.regional_pricing,
             managed_pricing: result.is_managed_pricing_enabled.or(prior.managed_pricing),
         })
     }
@@ -840,7 +836,7 @@ impl Appliable for ProductKind {
                 cfg.price,
                 icon,
                 cfg.for_sale,
-                Pricing::from_config(cfg.regional_pricing, cfg.managed_pricing),
+                Pricing::from_config(cfg.managed_pricing),
             )
             .await?;
         Ok(ProductLock {
@@ -851,9 +847,7 @@ impl Appliable for ProductKind {
             icon_asset_id: result.icon_image_asset_id,
             icon_hash,
             for_sale: cfg.for_sale,
-            regional_pricing: cfg.regional_pricing,
             managed_pricing: result.is_managed_pricing_enabled,
-            store_page: cfg.store_page,
         })
     }
 
@@ -880,11 +874,7 @@ impl Appliable for ProductKind {
             price: (changed(changes, "price") || (for_sale_changed && cfg.for_sale))
                 .then_some(cfg.price),
             is_for_sale: for_sale_changed.then_some(cfg.for_sale),
-            pricing: pricing_update(changes, cfg.regional_pricing, cfg.managed_pricing),
-            // A product off sale is never on the store page, so a change of
-            // either field sends the page state the two of them now imply.
-            store_page: (changed(changes, "store_page") || for_sale_changed)
-                .then_some(cfg.store_page && cfg.for_sale),
+            pricing: pricing_update(changes, cfg.managed_pricing),
             icon: send_icon,
         };
 
@@ -903,9 +893,7 @@ impl Appliable for ProductKind {
             icon_asset_id: result.icon_image_asset_id.or(prior.icon_asset_id),
             icon_hash: icon_hash.or(prior.icon_hash),
             for_sale: cfg.for_sale,
-            regional_pricing: cfg.regional_pricing,
             managed_pricing: result.is_managed_pricing_enabled.or(prior.managed_pricing),
-            store_page: cfg.store_page,
         })
     }
 }
@@ -1052,11 +1040,11 @@ fn changed(changes: &[FieldChange], field: &str) -> bool {
     changes.iter().any(|c| c.field == field)
 }
 
-/// The pricing field to send: the config's, when the plan changes either of
-/// the two pricing keys, and none otherwise.
-fn pricing_update(changes: &[FieldChange], regional: bool, managed: Option<bool>) -> Pricing {
-    if changed(changes, "regional_pricing") || changed(changes, "managed_pricing") {
-        Pricing::from_config(regional, managed)
+/// The pricing field to send: the config's, when the plan changes
+/// `managed_pricing`, and none otherwise.
+fn pricing_update(changes: &[FieldChange], managed: Option<bool>) -> Pricing {
+    if changed(changes, "managed_pricing") {
+        Pricing::from_config(managed)
     } else {
         Pricing::Untouched
     }

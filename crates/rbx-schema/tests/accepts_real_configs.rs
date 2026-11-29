@@ -243,7 +243,7 @@ enabled = true
 
 [products.Coins100]
 price = 100
-store_page = true
+managed_pricing = true
 
 [envs.dev.passes.VIP]
 price = 1

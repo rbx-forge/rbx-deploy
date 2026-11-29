@@ -115,7 +115,6 @@ mod tests {
                     icon_asset_id: None,
                     icon_hash: None,
                     for_sale: true,
-                    regional_pricing: false,
                     managed_pricing: None,
                 },
             );

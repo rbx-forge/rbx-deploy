@@ -116,7 +116,6 @@ fn show_flat(res: &ResolvedResources, sort: ShowSort) {
             price_sort: p.for_sale.then_some(p.price).flatten(),
             price_str: price_cell(p.price, p.for_sale),
             flags: flags_cell(&[
-                ("regional", p.regional_pricing),
                 ("managed", p.managed_pricing == Some(true)),
                 ("managed:off", p.managed_pricing == Some(false)),
             ]),
@@ -129,10 +128,8 @@ fn show_flat(res: &ResolvedResources, sort: ShowSort) {
             price_sort: p.for_sale.then_some(p.price),
             price_str: price_cell(Some(p.price), p.for_sale),
             flags: flags_cell(&[
-                ("regional", p.regional_pricing),
                 ("managed", p.managed_pricing == Some(true)),
                 ("managed:off", p.managed_pricing == Some(false)),
-                ("store_page", p.store_page),
             ]),
         });
     }
@@ -273,7 +270,6 @@ fn show_passes(res: &ResolvedResources, sort: ShowSort) {
             name.cyan(),
             price_cell(*price, p.for_sale),
             flags_cell(&[
-                ("regional", p.regional_pricing),
                 ("managed", p.managed_pricing == Some(true)),
                 ("managed:off", p.managed_pricing == Some(false)),
             ]),
@@ -337,10 +333,8 @@ fn show_products(res: &ResolvedResources, sort: ShowSort) {
             name.cyan(),
             price_cell(*price, p.for_sale),
             flags_cell(&[
-                ("regional", p.regional_pricing),
                 ("managed", p.managed_pricing == Some(true)),
                 ("managed:off", p.managed_pricing == Some(false)),
-                ("store_page", p.store_page)
             ]),
             w = w
         );

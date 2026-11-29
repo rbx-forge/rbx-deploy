@@ -172,7 +172,7 @@ price = 499
     config.save_in_place(&path).unwrap();
 
     let after = read(&path);
-    for noise in ["for_sale", "regional_pricing", "create_gift"] {
+    for noise in ["for_sale", "managed_pricing", "create_gift"] {
         assert!(!after.contains(noise), "wrote a default: {noise}\n{after}");
     }
 }

@@ -118,7 +118,6 @@ pub async fn run(
                 description: pass.description.clone(),
                 icon: icon_path,
                 for_sale: is_for_sale,
-                regional_pricing: false,
                 // Left unset rather than importing what Roblox reports.
                 // Roblox opts passes into managed pricing by itself, so
                 // writing that back as a declared intent would commit every
@@ -138,7 +137,6 @@ pub async fn run(
                 icon_asset_id,
                 icon_hash,
                 for_sale: is_for_sale,
-                regional_pricing: false,
                 // The lockfile records remote state, so here the measured
                 // value does belong. The config staying silent is what keeps
                 // it from showing as a change to apply.
@@ -239,7 +237,6 @@ pub async fn run(
         .await?;
 
         let is_for_sale = product.is_for_sale.unwrap_or(true);
-        let store_page = product.store_page_enabled.unwrap_or(false);
         products.insert(
             key.clone(),
             ProductConfig {
@@ -248,10 +245,8 @@ pub async fn run(
                 description: product.description.clone(),
                 icon: icon_path,
                 for_sale: is_for_sale,
-                regional_pricing: false,
                 // Unset for the same reason as a pass. See above.
                 managed_pricing: None,
-                store_page,
                 create_gift: false,
                 path: None,
             },
@@ -266,9 +261,7 @@ pub async fn run(
                 icon_asset_id,
                 icon_hash,
                 for_sale: is_for_sale,
-                regional_pricing: false,
                 managed_pricing: product.is_managed_pricing_enabled,
-                store_page,
             },
         );
     }

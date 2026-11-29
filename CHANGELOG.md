@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking: `regional_pricing` and `store_page` in `rbxshop.toml`.** Roblox
+  removed `isRegionalPricingEnabled` from the pass and developer-product
+  writes, and `storePageEnabled` from developer products. A config that still
+  sets either key, in an item or an env overlay, is refused with an error that
+  names the table and what to do: use `managed_pricing` instead of
+  `regional_pricing`, and delete `store_page`. A developer product's Shop
+  listing is set in Creator Hub (Monetization > Shop), which has no API, and a
+  product `sync` creates starts as Not Listed. Taking a product off sale is now
+  one request. The two fields leave the lockfile on its next write, and an
+  existing lockfile still loads.
+- **`regional_pricing` and `store_page` in `rbx shop show --json`**, and
+  `store_page` in `rbx shop list --json`.
+
+### Fixed
+
+- **A developer product on sale with `store_page = true` no longer reads as
+  changed on every run.** Roblox stopped returning `storePageEnabled`, so it
+  read as off, and `sync` sent the same update each time.
+
 ## [0.19.0] - 2026-11-16
 
 ### Added

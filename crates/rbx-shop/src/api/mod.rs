@@ -55,54 +55,34 @@ fn parse_created<T: serde::de::DeserializeOwned>(what: &str, body: &str) -> Resu
     })
 }
 
-/// Which pricing automation a write enforces.
+/// Whether a write sets managed pricing.
 ///
-/// Roblox publishes two form fields for this, `isRegionalPricingEnabled` and
-/// `isManagedPricingEnabled`, and documents them as mutually exclusive: the
-/// developer-product spec says the regional one "should not be used when
-/// setting isManagedPricingEnabled", and marks it deprecated on all four
-/// write endpoints. Managed pricing is the successor and bundles regional
-/// pricing with price optimization.
-///
-/// An enum rather than two booleans so a request that sets both cannot be
-/// built in the first place.
+/// `isManagedPricingEnabled` is the one pricing switch Roblox documents on the
+/// pass and developer-product write endpoints. It bundles regional pricing
+/// with price optimization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Pricing {
-    /// Send neither field, leaving whatever Roblox already has. That matters
-    /// because Roblox now enables managed pricing by itself on passes: a
-    /// write that always sent one of these fields would silently turn off
-    /// something nobody asked to turn off.
+    /// Send no pricing field, leaving whatever Roblox already has. That
+    /// matters because Roblox enables managed pricing by itself on passes: a
+    /// write that always sent the field would silently turn off something
+    /// nobody asked to turn off.
     #[default]
     Untouched,
-    /// Send the deprecated `isRegionalPricingEnabled`.
-    Regional(bool),
     /// Send `isManagedPricingEnabled`.
     Managed(bool),
 }
 
 impl Pricing {
-    /// How a config's two pricing keys resolve to the one field sent.
-    ///
-    /// `managed_pricing` wins when set, because the two cannot both be sent
-    /// and it is the field Roblox still maintains. A config that sets both to
-    /// a conflicting pair is refused earlier, in `validate_pricing`, so this
-    /// never has to guess which one the author meant.
-    pub fn from_config(regional: bool, managed: Option<bool>) -> Self {
-        match (managed, regional) {
-            (Some(v), _) => Self::Managed(v),
-            // The default. An implicit `regional_pricing = false` states no
-            // intent, so it sends nothing rather than writing the deprecated
-            // field as false on every sync.
-            (None, false) => Self::Untouched,
-            (None, true) => Self::Regional(true),
-        }
+    /// How a config's `managed_pricing` resolves to the field sent: unset
+    /// sends nothing.
+    pub fn from_config(managed: Option<bool>) -> Self {
+        managed.map_or(Self::Untouched, Self::Managed)
     }
 
     /// The one form field this pricing sends, if any.
     fn field(self) -> Option<(&'static str, bool)> {
         match self {
             Self::Untouched => None,
-            Self::Regional(v) => Some(("isRegionalPricingEnabled", v)),
             Self::Managed(v) => Some(("isManagedPricingEnabled", v)),
         }
     }
@@ -133,8 +113,6 @@ pub struct FieldUpdate<'a> {
     pub price: Option<u64>,
     pub is_for_sale: Option<bool>,
     pub pricing: Pricing,
-    /// Developer products only.
-    pub store_page: Option<bool>,
     pub icon: Option<&'a std::path::Path>,
 }
 
@@ -401,52 +379,23 @@ mod tests {
     use super::*;
 
     /// One case per row of the table in <https://rbx-forge.github.io/rbx-deploy/shop/>, which states what a
-    /// sync sends for each way the two pricing keys can be written.
+    /// sync sends for each way `managed_pricing` can be written.
     ///
-    /// `sync`'s own tests reach this through an HTTP mock and cover three of
-    /// the four rows. They did not cover `managed_pricing = false`, the row
-    /// that turns off something Roblox enables by itself, which is the one
-    /// whose silence would be hardest to notice: a sync would report success
-    /// and change nothing.
+    /// `managed_pricing = false` is the row that turns off something Roblox
+    /// enables by itself, and the one whose silence would be hardest to
+    /// notice: a sync would report success and change nothing.
     #[test]
-    fn each_documented_combination_picks_the_field_the_doc_claims() {
-        // Nothing stated: send neither field and leave Roblox's own setting.
-        assert_eq!(Pricing::from_config(false, None), Pricing::Untouched);
-
-        // Managed pricing on, and off. Off is a real request, not a silence.
-        assert_eq!(
-            Pricing::from_config(false, Some(true)),
-            Pricing::Managed(true)
-        );
-        assert_eq!(
-            Pricing::from_config(false, Some(false)),
-            Pricing::Managed(false)
-        );
-
-        // The deprecated key still works for a config that already asks for it.
-        assert_eq!(Pricing::from_config(true, None), Pricing::Regional(true));
+    fn each_documented_setting_picks_the_field_the_doc_claims() {
+        assert_eq!(Pricing::from_config(None), Pricing::Untouched);
+        assert_eq!(Pricing::from_config(Some(true)), Pricing::Managed(true));
+        assert_eq!(Pricing::from_config(Some(false)), Pricing::Managed(false));
     }
 
-    /// `validate_pricing` refuses this pair before a request is built, so this
-    /// pins the fallback only: however it is reached, the field Roblox still
-    /// maintains is the one sent, and never both.
-    #[test]
-    fn managed_pricing_wins_when_both_keys_somehow_arrive() {
-        assert_eq!(
-            Pricing::from_config(true, Some(true)),
-            Pricing::Managed(true)
-        );
-    }
-
-    /// The field names are Roblox's, and sending the wrong one is invisible:
+    /// The field name is Roblox's, and sending the wrong one is invisible:
     /// the request succeeds and sets something else.
     #[test]
     fn each_variant_names_the_field_it_sends() {
         assert_eq!(Pricing::Untouched.field(), None);
-        assert_eq!(
-            Pricing::Regional(true).field(),
-            Some(("isRegionalPricingEnabled", true))
-        );
         assert_eq!(
             Pricing::Managed(false).field(),
             Some(("isManagedPricingEnabled", false))

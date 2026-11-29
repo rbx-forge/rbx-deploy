@@ -185,7 +185,6 @@ fn resolve_env_returns_base_when_no_overlay() {
                 description: None,
                 icon: None,
                 for_sale: true,
-                regional_pricing: false,
                 managed_pricing: None,
                 create_gift: false,
                 path: None,
@@ -233,7 +232,6 @@ fn resolve_env_applies_overlay_on_existing_pass() {
                 description: None,
                 icon: None,
                 for_sale: true,
-                regional_pricing: false,
                 managed_pricing: None,
                 create_gift: false,
                 path: None,
@@ -730,4 +728,89 @@ create_gift = true
     let resolved = config.resolve_env(None).unwrap();
     assert!(resolved.products.contains_key("giftVipPass"));
     assert!(!resolved.products.contains_key("giftvipPass"));
+}
+
+// ── Keys Roblox removed from its API ──
+//
+// Refused, never ignored: a config that still sets one expects it to do
+// something, and a sync that went ahead would quietly stop doing it.
+
+#[test]
+fn regional_pricing_is_refused_with_its_replacement() {
+    let (_dir, path) = write_config(
+        r#"
+[passes.VIP]
+price = 499
+regional_pricing = true
+"#,
+    );
+    let err = format!("{:#}", Config::load(&path).unwrap_err());
+    assert!(err.contains("[passes.VIP] regional_pricing"), "{err}");
+    assert!(err.contains("managed_pricing"), "{err}");
+}
+
+#[test]
+fn store_page_is_refused_and_points_at_creator_hub() {
+    let (_dir, path) = write_config(
+        r#"
+[products.Coins]
+price = 99
+store_page = false
+"#,
+    );
+    let err = format!("{:#}", Config::load(&path).unwrap_err());
+    assert!(err.contains("[products.Coins] store_page"), "{err}");
+    assert!(err.contains("Creator Hub"), "{err}");
+}
+
+/// An overlay and an included file are read the same way, so neither carries
+/// the key past the check the main tables get.
+#[test]
+fn a_removed_key_is_refused_in_an_overlay_and_in_an_included_file() {
+    let (_dir, path) = write_config(
+        r#"
+[envs.prod.products.Coins]
+price = 99
+store_page = true
+
+[envs.prod.passes.VIP]
+regional_pricing = false
+"#,
+    );
+    let err = format!("{:#}", Config::load(&path).unwrap_err());
+    assert!(
+        err.contains("[envs.prod.products.Coins] store_page"),
+        "{err}"
+    );
+    assert!(
+        err.contains("[envs.prod.passes.VIP] regional_pricing"),
+        "{err}"
+    );
+
+    let dir = tempdir().unwrap();
+    let main_path = dir.path().join("rbxshop.toml");
+    std::fs::write(&main_path, "[include]\nfiles = [\"products.toml\"]\n").unwrap();
+    std::fs::write(
+        dir.path().join("products.toml"),
+        "[products.Coins]\nprice = 99\nregional_pricing = true\n",
+    )
+    .unwrap();
+    let err = format!("{:#}", Config::load_merged(&main_path).unwrap_err());
+    assert!(err.contains("[products.Coins] regional_pricing"), "{err}");
+}
+
+/// The same names outside an item's own table are not the removed keys.
+#[test]
+fn a_removed_key_name_outside_an_item_table_is_not_refused() {
+    let (_dir, path) = write_config(
+        r#"
+[codegen.extra]
+"products.store_page" = 1
+
+[passes.VIP]
+price = 499
+description = "regional_pricing = true"
+"#,
+    );
+    Config::load(&path).unwrap();
 }
