@@ -3,6 +3,7 @@
 //! Every one of these exists because the scanner in [`crate::extract`] once got
 //! it wrong and the whole file went quietly green on almost nothing.
 
+use std::collections::BTreeSet;
 use std::fs;
 
 use serde_json::Value;
@@ -103,6 +104,64 @@ fn call() -> String {
 }
 "#;
     assert!(strip_tests(src).contains("/games/v1/games"));
+}
+
+/// `rbx-meta` builds its URLs through `self.api_url(...)` and
+/// `self.legacy_url(...)`, often from a path const, and the scan read none of
+/// them until both were taught: its universe and place settings, its legacy
+/// configuration and its thumbnail routes all went unchecked.
+#[test]
+fn a_url_helper_and_a_path_const_are_read_as_a_join() {
+    let root = std::env::temp_dir().join(format!("rbx-spec-drift-helpers-{}", std::process::id()));
+    let src_dir = root.join("crates/demo/src");
+    fs::create_dir_all(&src_dir).expect("a scratch crate");
+    fs::write(
+        root.join("crates/demo/Cargo.toml"),
+        "[package]\nname = \"demo\"\n",
+    )
+    .expect("its manifest");
+    fs::write(
+        src_dir.join("lib.rs"),
+        r#"
+pub(crate) const LEGACY_HOST: &str = "https://develop.roblox.com";
+const UNIVERSES: &str = "/v1/universes";
+
+impl Client {
+    fn settings(&self) -> String {
+        self.api_url(&format!("/cloud/v2/universes/{}", self.id))
+    }
+
+    fn configuration(&self) -> String {
+        self.legacy_url(&format!(
+            "{}/{}/configuration",
+            UNIVERSES, self.id
+        ))
+    }
+}
+"#,
+    )
+    .expect("its source");
+
+    let sites = collect_call_sites(&root);
+    let _ = fs::remove_dir_all(&root);
+    let found: BTreeSet<String> = sites
+        .keys()
+        .map(|(host, path)| format!("{host}{path}"))
+        .collect();
+
+    assert!(
+        found.contains("https://apis.roblox.com/cloud/v2/universes/{}"),
+        "`api_url` joins onto the default host: {found:?}"
+    );
+    assert!(
+        found.contains("https://develop.roblox.com/v1/universes/{}/configuration"),
+        "`legacy_url` joins onto LEGACY_HOST, and the path const leads the path: {found:?}"
+    );
+    assert_eq!(
+        found.len(),
+        2,
+        "a const on its own is no endpoint: {found:?}"
+    );
 }
 
 /// `http_crates` reads manifests, so it fails silently if the parse is wrong.
