@@ -23,7 +23,7 @@ serde_json.workspace = true
 toml.workspace = true
 # Same pin as rbx-meta. `pull`/`rename` edit rbxshop.toml in place through it
 # rather than reserialising the model, which dropped user comments.
-toml_edit = "0.22"
+toml_edit = "0.25"
 # Same pin as rbx-meta, for the same reason: it names every key the
 # deserializer skipped, so an unknown key inside an item table is reported
 # from the structs themselves rather than from a list kept beside them.

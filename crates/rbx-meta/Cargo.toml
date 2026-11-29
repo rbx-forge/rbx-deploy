@@ -22,7 +22,7 @@ schemars = { workspace = true, optional = true }
 serde_json.workspace = true
 toml.workspace = true
 colored.workspace = true
-toml_edit = "0.22"
+toml_edit = "0.25"
 
 rbx-core.workspace = true
 # Reports the key paths serde skipped while deserializing, which is how
