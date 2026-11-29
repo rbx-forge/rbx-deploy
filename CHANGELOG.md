@@ -20,7 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one request. The two fields leave the lockfile on its next write, and an
   existing lockfile still loads.
 - **`regional_pricing` and `store_page` in `rbx shop show --json`**, and
-  `store_page` in `rbx shop list --json`.
+  `store_page` in `rbx shop list --json`, without a `schema_version` bump:
+  Roblox no longer provides the data, which is the one case the stability
+  page lets a field go without one.
 
 ### Fixed
 
