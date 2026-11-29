@@ -41,7 +41,9 @@ pub(crate) fn string_literals(line: &str) -> Vec<String> {
 
 pub(crate) fn is_const_declaration(line: &str) -> bool {
     let trimmed = line.trim_start();
-    trimmed.starts_with("const ") || trimmed.starts_with("pub const ")
+    trimmed.starts_with("const ")
+        || trimmed.starts_with("pub const ")
+        || trimmed.starts_with("pub(crate) const ")
 }
 
 /// Blanks out every `#[cfg(test)]` item, so a test's fixed ids and mock hosts
@@ -212,6 +214,19 @@ pub(crate) fn crate_root_of(file: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn collect_consts(src: &str) -> BTreeMap<String, String> {
+    consts_starting_with(src, "https://")
+}
+
+/// The `const`s holding a path rather than a URL (`"/v1/universes"`), which a
+/// `format!` puts in front of the rest of a path before it is joined.
+///
+/// Kept apart from [`collect_consts`]: one of these is only an endpoint once a
+/// join gives it a host, so it must never resolve as an absolute URL.
+pub(crate) fn collect_path_consts(src: &str) -> BTreeMap<String, String> {
+    consts_starting_with(src, "/")
+}
+
+fn consts_starting_with(src: &str, prefix: &str) -> BTreeMap<String, String> {
     let mut consts = BTreeMap::new();
     for line in src.lines() {
         if !is_const_declaration(line) {
@@ -224,7 +239,7 @@ pub(crate) fn collect_consts(src: &str) -> BTreeMap<String, String> {
             continue;
         };
         if let Some(value) = string_literals(line).into_iter().next() {
-            if value.starts_with("https://") {
+            if value.starts_with(prefix) {
                 consts.insert(name.trim().to_string(), value);
             }
         }
@@ -250,22 +265,49 @@ pub(crate) const DEFAULT_JOIN_HOST: &str = "https://apis.roblox.com";
 /// a `const <NAME>_HOST`. That is how the crates that need a second host are
 /// written, and a base whose host cannot be resolved this way falls back to
 /// the default rather than being silently dropped.
+///
+/// A `self.<name>_url(path)` helper reads as `<name>.join(path)`: `rbx-meta`
+/// wraps each of its bases in one (`api_url`, `legacy_url`), and every call
+/// it made through them was invisible to this check until the helpers were
+/// read as joins. `api` has no `API_HOST`, so it lands on the default, which
+/// is where `self.base` points.
 pub(crate) fn join_receiver_host(line: &str, consts: &BTreeMap<String, String>) -> Option<String> {
-    let before = &line[..line.find(".join(")?];
-    let receiver: String = before
-        .chars()
-        .rev()
-        .take_while(|c| c.is_alphanumeric() || *c == '_')
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    if receiver.is_empty() {
-        return None;
-    }
+    let receiver = join_receiver(line)?;
     consts
         .get(&format!("{}_HOST", receiver.to_uppercase()))
         .cloned()
+}
+
+/// The base a line joins a path onto: `x` in `x.join(` or in `self.x_url(`.
+pub(crate) fn join_receiver(line: &str) -> Option<String> {
+    let ident_before = |end: usize| -> String {
+        line[..end]
+            .chars()
+            .rev()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect()
+    };
+    if let Some(at) = line.find(".join(") {
+        let receiver = ident_before(at);
+        return (!receiver.is_empty()).then_some(receiver);
+    }
+    for (at, _) in line.match_indices("_url(") {
+        let name = ident_before(at);
+        let start = at - name.len();
+        if !name.is_empty() && line[..start].ends_with("self.") {
+            return Some(name);
+        }
+    }
+    None
+}
+
+/// Whether a line joins a path onto a base, in either spelling
+/// [`join_receiver`] reads.
+pub(crate) fn is_join(line: &str) -> bool {
+    line.contains(".join(") || join_receiver(line).is_some()
 }
 
 /// Resolves `format!("{BASE}/x")` and `format!("{}/x", BASE)` where `BASE` is a
@@ -362,6 +404,7 @@ pub(crate) fn collect_call_sites(root: &Path) -> CallSites {
     // after the file's own so a local const still wins and two crates using the
     // same name cannot reach across each other.
     let mut crate_consts: BTreeMap<PathBuf, BTreeMap<String, String>> = BTreeMap::new();
+    let mut crate_path_consts: BTreeMap<PathBuf, BTreeMap<String, String>> = BTreeMap::new();
     for file in &files {
         let Ok(src) = fs::read_to_string(file) else {
             continue;
@@ -371,9 +414,13 @@ pub(crate) fn collect_call_sites(root: &Path) -> CallSites {
             continue;
         };
         crate_consts
-            .entry(krate)
+            .entry(krate.clone())
             .or_default()
             .extend(collect_consts(&src));
+        crate_path_consts
+            .entry(krate)
+            .or_default()
+            .extend(collect_path_consts(&src));
     }
 
     let mut sites = CallSites::new();
@@ -389,6 +436,10 @@ pub(crate) fn collect_call_sites(root: &Path) -> CallSites {
             .unwrap_or_default();
         // The file's own declarations win over its crate's.
         consts.extend(collect_consts(src));
+        let mut path_consts = crate_root_of(&file)
+            .and_then(|k| crate_path_consts.get(&k).cloned())
+            .unwrap_or_default();
+        path_consts.extend(collect_path_consts(src));
         let relative = file
             .strip_prefix(root)
             .unwrap_or(&file)
@@ -409,12 +460,19 @@ pub(crate) fn collect_call_sites(root: &Path) -> CallSites {
             let join_line = lines[context_start..=position]
                 .iter()
                 .rev()
-                .find(|(_, l)| l.contains(".join("))
+                .find(|(_, l)| is_join(l))
                 .map(|(_, l)| l.as_str());
             let joins = join_line.is_some();
             let join_host = join_line
                 .and_then(|l| join_receiver_host(l, &consts))
                 .unwrap_or_else(|| DEFAULT_JOIN_HOST.to_string());
+
+            // A positional argument may sit on the line after its literal, in
+            // a `format!` rustfmt has spread over several lines.
+            let with_next = match lines.get(position + 1) {
+                Some((_, next)) => format!("{line} {}", next.trim_start()),
+                None => line.clone(),
+            };
 
             let mut found: Vec<(String, String)> = Vec::new();
             for literal in string_literals(line) {
@@ -424,6 +482,10 @@ pub(crate) fn collect_call_sites(root: &Path) -> CallSites {
                     Some(resolved)
                 } else if joins && literal.starts_with('/') && !is_const_declaration(line) {
                     Some(format!("{join_host}{literal}"))
+                } else if joins {
+                    resolve_const_prefix(&literal, &with_next, &path_consts)
+                        .filter(|path| path.starts_with('/'))
+                        .map(|path| format!("{join_host}{path}"))
                 } else {
                     None
                 };

@@ -36,6 +36,8 @@
 //! | a `const` base interpolated by name | `format!("{BASE}/v1/games/{id}")` |
 //! | a `const` base interpolated positionally | `format!("{}/v1/games", BASE)` |
 //! | a relative path within three lines of a `.join(` | `base.join(&format!("/cloud/v2/universes/{id}"))` |
+//! | the same, through a `self.<base>_url(` helper | `self.legacy_url(&format!("/v1/universes/{id}"))` |
+//! | a path `const` leading a joined `format!` | `self.legacy_url(&format!("{}/{id}", UNIVERSES))` |
 //!
 //! Two supporting conventions make those work: a `const` holding an absolute
 //! URL is a *prefix*, never an endpoint on its own, and a non-default
@@ -121,21 +123,18 @@ const SKIPPED_CRATES: &[(&str, &str)] = &[
     ),
 ];
 
-/// Endpoints we call that this document has never documented. Each entry is
+/// Endpoints we call that this document does not describe. Each entry is
 /// `(host, path, reason)`. Paths are matched structurally, so `{}` here means
 /// "any templated segment", exactly as in the extraction.
 ///
 /// Adding to this list is a deliberate act: it says "Roblox does not describe
 /// this endpoint, so we accept that we cannot get an early warning for it".
-/// Removing an entry is free, if Roblox documents one of these later, the
-/// test simply starts covering it, and a stale entry costs nothing but a line.
+/// An entry has to stay true in both halves, and
+/// [`every_known_undocumented_entry_is_called_and_still_undocumented`] fails
+/// when it stops: one that matches no call site would exempt the endpoint
+/// again the day a call comes back, and one whose path Roblox documents again
+/// keeps a checkable call unchecked.
 const KNOWN_UNDOCUMENTED: &[(&str, &str, &str)] = &[
-    (
-        "https://apis.roblox.com",
-        "/universes/v1/places/{}/universe",
-        "legacy place -> universe resolution; the document only describes \
-         /universes/v1/{}/places/{}/versions",
-    ),
     (
         "https://apis.roblox.com",
         "/universes/v1/universes/create",
@@ -148,11 +147,6 @@ const KNOWN_UNDOCUMENTED: &[(&str, &str, &str)] = &[
     ),
     (
         "https://apis.roblox.com",
-        "/experience-releases/v1beta1/experience_releases_api",
-        "v1beta1 release-status API behind the creator dashboard; undocumented",
-    ),
-    (
-        "https://apis.roblox.com",
         "/experience-releases/v1beta1/experience_releases_api/release_status",
         "v1beta1 release-status API behind the creator dashboard; undocumented",
     ),
@@ -162,87 +156,44 @@ const KNOWN_UNDOCUMENTED: &[(&str, &str, &str)] = &[
         "v1beta1 release-status API behind the creator dashboard; undocumented",
     ),
     (
-        "https://apis.roblox.com",
-        "/developer-products/v2/universes/{}/developerproducts",
-        "unhyphenated legacy spelling used by the public (unauthenticated) listing in \
-         rbx-shop/src/api/public.rs; the document only describes the hyphenated \
-         /developer-products/v2/universes/{}/developer-products, which rbx-shop/src/api/products.rs \
-         already uses. Worth collapsing onto the documented spelling.",
-    ),
-    (
-        "https://publish.roblox.com",
-        "/v1/games/{}/thumbnail/image",
-        "the experience's own thumbnail upload, the Creator Hub's route, used by `rbx meta \
-         sync` when `language_code` is unset. The documented thumbnail endpoints are \
-         localization ones, and Roblox refuses the source language there (400 \"You can't \
-         update translations for source language\"), so this is the only way to write the \
-         thumbnails the Creator Hub's page shows. Probed on 2026-10-09: 403 \"XSRF token \
-         invalid\" anonymously, where a bogus path on the same host gives 404; then used for \
-         real the same day, and the three thumbnails appeared on that page.",
-    ),
-    (
         "https://publish.roblox.com",
         "/v1/games/{}/icon",
-        "the experience's own icon upload, the sibling of the thumbnail route above and \
-         undocumented for the same reason. Probed on 2026-10-09: 403 \"XSRF token invalid\" \
-         anonymously, where a bogus path gives 404; then used for real the same day, and the \
-         public icon service served the uploaded image.",
+        "the experience's own icon upload, the Creator Hub's route, used by `rbx meta sync` \
+         when `language_code` is unset. The documented icon endpoints are localization ones, \
+         and Roblox refuses the source language there. Probed on 2026-10-09: 403 \"XSRF token \
+         invalid\" anonymously, where a bogus path gives 404; then used for real the same day, \
+         and the public icon service served the uploaded image.",
     ),
     (
-        "https://games.roblox.com",
-        "/v1/games/{}/media",
-        "the experience's own media list, read by `rbx meta sync` to find thumbnails the \
-         lockfile does not know of. The documented /v2/games/{}/media is not a substitute, \
-         measured on 2026-10-09: it serves the media localized for whoever asks (anonymously, \
-         an en_us translation), and keys it by image asset id, where v1 lists the \
-         experience's own entries by the thumbnail id that the upload returns and the \
-         delete and order calls take.",
+        "https://develop.roblox.com",
+        "/v1/universes/{}/thumbnails/order",
+        "orders the experience's own thumbnails, the Creator Hub's route, used by `rbx meta \
+         sync` beside the documented upload. Never in the document. Probed on 2026-10-09: 403 \
+         \"XSRF token invalid\" anonymously, where a bogus path gives 404.",
+    ),
+    (
+        "https://develop.roblox.com",
+        "/v1/universes/{}/thumbnails/{}",
+        "deletes one of the experience's own thumbnails, the sibling of the order route above \
+         and undocumented the same way. Probed on 2026-10-09 with the same result.",
     ),
     // ── Documented once, then dropped by Roblox ───────────────────────────
     //
-    // The five entries below are a different case from everything above, and
-    // the distinction is worth keeping: these paths ARE in the vendored
-    // document pinned at 2026-09-01, and Roblox removed them from the one
-    // published on 2026-10-02. They are not endpoints this document never
-    // described; they are endpoints it stopped describing.
-    //
-    // Each was probed anonymously on 2026-10-06 before being listed here,
-    // because the module doc is right that this list must not become a way to
-    // silence the test. A 404 would mean the route is gone; a 403, a 400 or a
-    // 200 means it answers. The control for that reading was a deliberately
-    // bogus path on the same host, which did return 404 on apis.roblox.com and
-    // games.roblox.com.
-    (
-        "https://apis.roblox.com",
-        "/asset-delivery-api/v1/assetId/{assetId}",
-        "documented until the 2026-09-01 spec, dropped from the 2026-10-02 one. Still \
-         answers: 403 anonymously where a bogus path on the same host gives 404. `rbx place \
-         download` and the shop icon reads fetch bytes through it, so losing it would be a \
-         feature loss rather than a cleanup.",
-    ),
-    (
-        "https://apis.roblox.com",
-        "/asset-delivery-api/v1/assetId/{assetId}/version/{versionNumber}",
-        "the versioned form of the path above, dropped in the same refresh and answering \
-         the same way",
-    ),
-    (
-        "https://games.roblox.com",
-        "/v2/groups/{groupId}/gamesV2",
-        "documented until the 2026-09-01 spec, dropped from the 2026-10-02 one. Still \
-         answers 200 with real data anonymously. Used by `rbx init` to list a group's \
-         experiences.",
-    ),
+    // A different case from everything above: these paths were in the
+    // vendored document pinned at 2026-09-01, and Roblox removed them from the
+    // one published on 2026-10-02. Each was probed anonymously on 2026-10-06
+    // before being listed, against a deliberately bogus path on the same host
+    // as the control.
     (
         "https://groups.roblox.com",
         "/v2/users/{userId}/groups/roles",
-        "dropped in the same refresh, still answers 200 with real data anonymously. Used \
-         by `rbx init` to find which groups the caller can build in.",
+        "dropped from the 2026-10-02 spec, still answers 200 with real data anonymously. \
+         Used by `rbx init` to find which groups the caller can build in.",
     ),
     (
         "https://groups.roblox.com",
         "/v1/groups/create",
-        "dropped in the same refresh. **Not verified, and cannot be**: a GET is absorbed \
+        "dropped from the 2026-10-02 spec. **Not verified, and cannot be**: a GET is absorbed \
          by the /v1/groups/{groupId} route, which answers identically for this path and \
          for a bogus one, and the only honest probe is a POST that would create a group \
          and spend Robux. Listed on the strength of the rest of the family on this host \
@@ -259,11 +210,11 @@ const KNOWN_UNDOCUMENTED: &[(&str, &str, &str)] = &[
 /// it: the usual cause is a new URL-building shape that needs supporting, not
 /// a number that needs editing.
 ///
-/// Set to what extraction finds today, 47, minus a margin of 2: room for an
+/// Set to what extraction finds today, 61, minus a margin of 2: room for an
 /// endpoint to be dropped on purpose, and too little for a broken shape to
 /// hide in. Only `crates/` is read, so what rbx-core calls is not counted:
 /// its own repository answers for it.
-const MINIMUM_ENDPOINTS: usize = 45;
+const MINIMUM_ENDPOINTS: usize = 59;
 
 /// Crates that depend on the HTTP layer and still contribute no endpoint to
 /// this check, with the reason each is legitimate.
@@ -592,6 +543,126 @@ fn every_crate_that_calls_roblox_contributes_an_endpoint() {
             .count(),
         http.iter().filter(|k| exempt(k)).count(),
     );
+}
+
+/// Every `KNOWN_UNDOCUMENTED` entry still describes a call the spec leaves
+/// out, in both halves.
+///
+/// An entry exempts an endpoint from the check above, so a stale one is not a
+/// harmless line. Matching no call site, it would exempt the endpoint again the
+/// day a call to it comes back, for a reason nobody re-read. Naming a path the
+/// spec documents again, it keeps a call that could be checked unchecked:
+/// that is the worse half, because the endpoint looks covered and is not.
+#[test]
+fn every_known_undocumented_entry_is_called_and_still_undocumented() {
+    let root = repo_root();
+    let (index, provenance) = load_spec(&root);
+    let sites = collect_call_sites(&root);
+    let called: BTreeSet<(String, Vec<String>)> = sites
+        .keys()
+        .map(|(host, path)| (host.clone(), normalise(path)))
+        .collect();
+
+    let report = stale_known_undocumented(KNOWN_UNDOCUMENTED, &called, &index);
+
+    assert!(
+        report.is_empty(),
+        "\n\n{} KNOWN_UNDOCUMENTED entry/entries no longer describe what they claim.\n\
+         Vendored spec: {provenance}\n\n{}\n\n",
+        report.len(),
+        report.join("\n")
+    );
+}
+
+/// The stale entries among `entries`, one sentence each saying which way it
+/// went. Apart from the test so the guards can feed it made-up lists.
+fn stale_known_undocumented(
+    entries: &[(&str, &str, &str)],
+    called: &BTreeSet<(String, Vec<String>)>,
+    index: &SpecIndex,
+) -> Vec<String> {
+    let mut report = Vec::new();
+    for (host, path, _) in entries {
+        let key = ((*host).to_string(), normalise(path));
+        if !called.contains(&key) {
+            report.push(format!(
+                "  {host}{path}\n    matches no call site any more. If the call was removed \
+                 or moved to another path, delete the entry."
+            ));
+        }
+        if let Some(documented) = index.get(&key) {
+            report.push(format!(
+                "  {host}{path}\n    is documented again, as {documented}. Delete the entry so \
+                 the call is checked, and fix whatever that check then reports."
+            ));
+        }
+    }
+    report
+}
+
+mod known_undocumented_guards {
+    use super::*;
+
+    fn called(paths: &[(&str, &str)]) -> BTreeSet<(String, Vec<String>)> {
+        paths
+            .iter()
+            .map(|(host, path)| ((*host).to_string(), normalise(path)))
+            .collect()
+    }
+
+    fn index(paths: &[(&str, &str)]) -> SpecIndex {
+        paths
+            .iter()
+            .map(|(host, path)| (((*host).to_string(), normalise(path)), (*path).to_string()))
+            .collect()
+    }
+
+    const HOST: &str = "https://apis.roblox.com";
+
+    #[test]
+    fn an_entry_that_is_called_and_undocumented_is_kept() {
+        let found = stale_known_undocumented(
+            &[(HOST, "/legacy/v1/{}/thing", "why")],
+            &called(&[(HOST, "/legacy/v1/{id}/thing")]),
+            &index(&[(HOST, "/other/v1/thing")]),
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    #[test]
+    fn an_entry_no_call_matches_is_reported() {
+        let found = stale_known_undocumented(
+            &[(HOST, "/legacy/v1/{}/thing", "why")],
+            &called(&[]),
+            &index(&[]),
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("matches no call site"), "{found:?}");
+    }
+
+    #[test]
+    fn an_entry_the_spec_documents_again_is_reported_with_its_spec_path() {
+        let found = stale_known_undocumented(
+            &[(HOST, "/legacy/v1/{}/thing", "why")],
+            &called(&[(HOST, "/legacy/v1/{id}/thing")]),
+            &index(&[(HOST, "/legacy/v1/{thingId}/thing")]),
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("documented again"), "{found:?}");
+        assert!(found[0].contains("{thingId}"), "{found:?}");
+    }
+
+    /// Host-aware like the check it guards: the same path documented on
+    /// another host is not this endpoint.
+    #[test]
+    fn the_same_path_on_another_host_is_not_documentation() {
+        let found = stale_known_undocumented(
+            &[(HOST, "/v1/thing", "why")],
+            &called(&[(HOST, "/v1/thing")]),
+            &index(&[("https://games.roblox.com", "/v1/thing")]),
+        );
+        assert!(found.is_empty(), "{found:?}");
+    }
 }
 
 /// The reason one of `KNOWN_UNDOCUMENTED`'s entries covers this call, if one
