@@ -53,6 +53,7 @@ enabled = false
 [products.coins_100]
 price = 50
 managed_pricing = true
+trial = true
 
 [envs.prod.passes.vip]
 price = 299
@@ -116,6 +117,12 @@ fn shop_show_emits_a_document_on_stdout_and_its_warning_on_stderr() {
     // The unrecognised key was reported, and reported where it cannot corrupt
     // the document. If this moved to stdout the parse above would have failed.
     assert!(stderr.contains("notakey"), "stderr was:\n{stderr}");
+    // And so was the item key in the wrong kind's table, with the kind it
+    // belongs to.
+    assert!(
+        stderr.contains("[products.coins_100]") && stderr.contains("applies to passes only"),
+        "stderr was:\n{stderr}"
+    );
     // So was the overlay hint the human view prints under its tables: it is
     // advice about how to run the command, not part of the declared state.
     assert!(

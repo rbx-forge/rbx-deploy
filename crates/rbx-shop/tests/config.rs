@@ -2,7 +2,8 @@
 use std::collections::BTreeMap;
 
 use rbx_shop::config::{
-    BadgeConfig, BadgeOverlay, Config, EnvOverlay, PassConfig, PassOverlay, ProductOverlay,
+    item_keys, unknown_item_keys, unknown_root_keys, BadgeConfig, BadgeOverlay, Config, EnvOverlay,
+    PassConfig, PassOverlay, ProductConfig, ProductOverlay, ResourceKind, UnknownItemKey,
 };
 use tempfile::tempdir;
 
@@ -545,6 +546,182 @@ price = 1
     let config = Config::load(&path).unwrap();
     let err = config.resolve_env(None).unwrap_err();
     assert!(err.to_string().contains("GiftVIP"));
+}
+
+/// The silent path this exists for: a pass key on a product parsed, did
+/// nothing, and said nothing.
+#[test]
+fn a_pass_key_on_a_product_is_named_with_the_kind_it_belongs_to() {
+    let found = unknown_item_keys(
+        r#"
+[products.Coins]
+price = 99
+trial = true
+"#,
+    );
+    assert_eq!(
+        found,
+        [UnknownItemKey {
+            table: "products.Coins".into(),
+            key: "trial".into(),
+            valid_on: vec![ResourceKind::Pass],
+        }]
+    );
+}
+
+#[test]
+fn a_misspelled_key_is_named_in_its_table_and_in_an_env_overlay() {
+    let found = unknown_item_keys(
+        r#"
+[passes.VIP]
+price = 499
+for_sael = false
+
+[envs.prod.products.Coins]
+enabled = false
+"#,
+    );
+    let named: Vec<(&str, &str, &[ResourceKind])> = found
+        .iter()
+        .map(|u| (u.table.as_str(), u.key.as_str(), u.valid_on.as_slice()))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("passes.VIP", "for_sael", &[][..]),
+            (
+                "envs.prod.products.Coins",
+                "enabled",
+                &[ResourceKind::Badge][..]
+            ),
+        ]
+    );
+}
+
+/// A quoted item key with a dot in it is one table, not two segments.
+#[test]
+fn a_dotted_item_key_stays_one_table() {
+    let found = unknown_item_keys("[passes.\"vip.pass\"]\nnope = 1\n");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].table, "passes.vip.pass");
+    assert_eq!(found[0].key, "nope");
+}
+
+/// Every key the structs read, and the root tables, are not reported; a key
+/// Roblox removed is refused instead, and a refusal does not also warn.
+#[test]
+fn known_and_removed_keys_are_not_reported() {
+    let every_key = r#"
+[settings]
+default_managed_pricing = true
+default_trial = true
+
+[passes.VIP]
+name = "VIP"
+price = 499
+description = "d"
+icon = "vip.png"
+for_sale = true
+managed_pricing = true
+trial = true
+create_gift = true
+path = "shop"
+
+[products.Coins]
+name = "Coins"
+price = 99
+description = "d"
+icon = "coins.png"
+for_sale = true
+managed_pricing = true
+create_gift = true
+path = "shop"
+
+[badges.Welcome]
+name = "Welcome"
+description = "d"
+icon = "w.png"
+enabled = true
+path = "rewards"
+
+[envs.prod.passes.VIP]
+trial = false
+"#;
+    assert!(unknown_item_keys(every_key).is_empty());
+    assert!(
+        unknown_root_keys(every_key).is_empty(),
+        "`settings` is a root table: {:?}",
+        unknown_root_keys(every_key)
+    );
+    assert!(unknown_item_keys("[passes.VIP]\nregional_pricing = true\n").is_empty());
+}
+
+/// Warned about, never refused: a key from a newer release, in the main file
+/// or an included one, leaves the config loadable.
+#[test]
+fn an_unknown_item_key_still_loads_in_an_included_file() {
+    let dir = tempdir().unwrap();
+    let main_path = dir.path().join("rbxshop.toml");
+    std::fs::write(
+        &main_path,
+        "[include]\nfiles = [\"rbxshop.extra.toml\"]\n\n[passes.VIP]\nprice = 1\nfrom_the_future = 1\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("rbxshop.extra.toml"),
+        "[products.Coins]\nprice = 99\ntrial = true\n",
+    )
+    .unwrap();
+
+    let config = Config::load_merged(&main_path).unwrap();
+    assert!(config.products.contains_key("Coins"));
+    assert!(config.passes.contains_key("VIP"));
+}
+
+/// `item_keys` reads the overlays. The base structs have to agree with them,
+/// or a key valid on `[passes.*]` would be reported as unknown on
+/// `[envs.<name>.passes.*]`, or the other way round. Built with every field
+/// and no `..`, like `item_keys`, so a field added to one side only fails to
+/// compile here or fails this assertion.
+#[test]
+fn the_item_keys_match_the_base_structs() {
+    fn keys<T: serde::Serialize>(value: T) -> Vec<String> {
+        match toml::Value::try_from(value).unwrap() {
+            toml::Value::Table(table) => table.keys().cloned().collect(),
+            other => panic!("not a table: {other}"),
+        }
+    }
+    let pass = PassConfig {
+        name: Some(String::new()),
+        price: Some(0),
+        description: Some(String::new()),
+        icon: Some("i.png".into()),
+        for_sale: true,
+        managed_pricing: Some(true),
+        trial: Some(true),
+        create_gift: true,
+        path: Some(String::new()),
+    };
+    let badge = BadgeConfig {
+        name: Some(String::new()),
+        description: Some(String::new()),
+        icon: Some("i.png".into()),
+        enabled: true,
+        path: Some(String::new()),
+    };
+    let product = ProductConfig {
+        name: Some(String::new()),
+        price: 0,
+        description: Some(String::new()),
+        icon: Some("i.png".into()),
+        for_sale: true,
+        managed_pricing: Some(true),
+        create_gift: true,
+        path: Some(String::new()),
+    };
+    assert_eq!(keys(pass), item_keys(ResourceKind::Pass));
+    assert_eq!(keys(badge), item_keys(ResourceKind::Badge));
+    assert_eq!(keys(product), item_keys(ResourceKind::Product));
 }
 
 #[test]

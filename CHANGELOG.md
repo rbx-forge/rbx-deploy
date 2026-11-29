@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An unknown key in a pass or product table of `rbxshop.toml` is named on
+  stderr** instead of being ignored in silence, in env overlays and included
+  files too, and the warning says when the key belongs to another kind
+  (`trial` on a product applies to passes only). It still loads: a key from a
+  newer release never fails the command. `[settings]` is no longer reported as
+  an unrecognised top-level key.
 - **A developer product on sale with `store_page = true` no longer reads as
   changed on every run.** Roblox stopped returning `storePageEnabled`, so it
   read as off, and `sync` sent the same update each time.
