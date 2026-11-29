@@ -206,7 +206,8 @@ outright.
 
 **Its limits are documented in that file's module comment, and worth reading
 before trusting it.** In short: it checks that endpoint *paths* exist, the fields
-`rbx shop` sends, and the fields it reads back. Elsewhere it cannot see a
+`rbx shop` sends, that every field those routes document is sent or declined
+with a reason, and the fields it reads back. Elsewhere it cannot see a
 renamed response field, and everywhere it compares against what Roblox
 documents rather than what Roblox does, so it narrows the blast radius rather
 than eliminating it. Endpoints Roblox has never documented (the
