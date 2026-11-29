@@ -92,6 +92,7 @@ mod configs;
 mod coverage;
 mod extract;
 mod extractor_guards;
+mod fields;
 mod forms;
 mod paths;
 mod responses;

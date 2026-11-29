@@ -5,13 +5,16 @@
 //! built by hand, so there is no struct for `bodies` to read: a renamed field
 //! compiles, passes every mock, and fails on a real account.
 //!
-//! Absent properties are not reported, unlike in `bodies`. Every form here is a
-//! create with optional fields or a PATCH, where absent means "leave it alone".
+//! An absent property is not a wrong request: every form here is a create with
+//! optional fields or a PATCH, where absent means "leave it alone". It is still
+//! reported, by `fields`, unless the form declines it: a property nobody sends
+//! is either something to add or a decision to write down.
 
 use std::fs;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
+use crate::fields::{coverage, Declined};
 use crate::{extract::*, spec::*};
 
 struct Form {
@@ -23,6 +26,9 @@ struct Form {
     /// statement that nothing replaces them yet, and it has to stay true: one
     /// that is no longer sent or no longer deprecated fails too.
     deprecated_on_purpose: &'static [&'static str],
+    /// Fields the route documents that this form does not send, each with the
+    /// reason. See `fields`.
+    declined: &'static [Declined],
 }
 
 /// What `Pricing::apply` can add to a form. Read from the source, so renaming
@@ -39,6 +45,7 @@ const FORMS: &[Form] = &[
         route: "/game-passes/v1/universes/{universeId}/game-passes",
         method: "post",
         deprecated_on_purpose: &[],
+        declined: &[],
     },
     Form {
         file: "crates/rbx-shop/src/api/passes.rs",
@@ -46,6 +53,11 @@ const FORMS: &[Form] = &[
         route: "/game-passes/v1/universes/{universeId}/game-passes/{gamePassId}",
         method: "patch",
         deprecated_on_purpose: &[],
+        declined: &[(
+            "imageFile",
+            "the icon goes as `file`, which the spec documents as its alias; one image needs \
+             one part",
+        )],
     },
     Form {
         file: "crates/rbx-shop/src/api/products.rs",
@@ -53,6 +65,7 @@ const FORMS: &[Form] = &[
         route: "/developer-products/v2/universes/{universeId}/developer-products",
         method: "post",
         deprecated_on_purpose: &[],
+        declined: &[],
     },
     Form {
         file: "crates/rbx-shop/src/api/products.rs",
@@ -60,6 +73,7 @@ const FORMS: &[Form] = &[
         route: "/developer-products/v2/universes/{universeId}/developer-products/{productId}",
         method: "patch",
         deprecated_on_purpose: &[],
+        declined: &[],
     },
     Form {
         file: "crates/rbx-shop/src/api/badges.rs",
@@ -67,6 +81,7 @@ const FORMS: &[Form] = &[
         route: "/legacy-badges/v1/universes/{universeId}/badges",
         method: "post",
         deprecated_on_purpose: &[],
+        declined: &[],
     },
     Form {
         file: "crates/rbx-shop/src/api/badges.rs",
@@ -74,6 +89,7 @@ const FORMS: &[Form] = &[
         route: "/legacy-badges/v1/badges/{badgeId}",
         method: "patch",
         deprecated_on_purpose: &[],
+        declined: &[],
     },
 ];
 
@@ -130,6 +146,25 @@ fn sent_fields(body: &str) -> Vec<String> {
     fields
 }
 
+/// The request body schema `operation` documents, or why there is none.
+fn body_schema<'a>(spec: &'a Value, operation: &'a Value) -> Result<&'a Value, String> {
+    let Some(content) = operation["requestBody"]["content"].as_object() else {
+        return Err("the spec documents no request body for this route any more".to_string());
+    };
+    let Some(media) = content.values().next() else {
+        return Err("the request body documents no content type".to_string());
+    };
+    let schema = resolve(spec, &media["schema"]);
+    if !schema["properties"].is_object() {
+        return Err("the request body documents no properties".to_string());
+    }
+    Ok(schema)
+}
+
+fn body_properties<'a>(spec: &'a Value, operation: &'a Value) -> Option<&'a Map<String, Value>> {
+    body_schema(spec, operation).ok()?["properties"].as_object()
+}
+
 /// What is wrong with sending `fields` to `operation`, as readable sentences.
 fn problems(
     spec: &Value,
@@ -137,13 +172,10 @@ fn problems(
     fields: &[String],
     deprecated_on_purpose: &[&str],
 ) -> Vec<String> {
-    let Some(content) = operation["requestBody"]["content"].as_object() else {
-        return vec!["the spec documents no request body for this route any more".to_string()];
+    let schema = match body_schema(spec, operation) {
+        Ok(schema) => schema,
+        Err(problem) => return vec![problem],
     };
-    let Some(media) = content.values().next() else {
-        return vec!["the request body documents no content type".to_string()];
-    };
-    let schema = resolve(spec, &media["schema"]);
     let Some(properties) = schema["properties"].as_object() else {
         return vec!["the request body documents no properties".to_string()];
     };
@@ -192,7 +224,7 @@ fn problems(
 }
 
 #[test]
-fn every_shop_write_sends_only_what_the_spec_documents() {
+fn every_shop_write_agrees_with_the_spec() {
     let root = repo_root();
     let spec = load_document(&root);
 
@@ -229,7 +261,11 @@ fn every_shop_write_sends_only_what_the_spec_documents() {
             form.method,
             form.route
         );
-        for problem in problems(&spec, operation, &fields, form.deprecated_on_purpose) {
+        let mut found = problems(&spec, operation, &fields, form.deprecated_on_purpose);
+        if let Some(properties) = body_properties(&spec, operation) {
+            found.extend(coverage(&spec, properties, &fields, form.declined));
+        }
+        for problem in found {
             report.push(format!(
                 "{} ({}, {} {}) {problem}",
                 form.function, form.file, form.method, form.route

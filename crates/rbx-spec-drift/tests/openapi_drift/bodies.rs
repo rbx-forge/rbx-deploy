@@ -6,9 +6,24 @@ use std::fs;
 use serde_json::Value;
 
 use crate::configs::CONFIGS_CLIENT;
+use crate::fields::{coverage, Declined};
 use crate::{extract::*, spec::*};
-/// Request bodies this workspace sends, as `(source file, Rust struct, spec
-/// schema, spec properties deliberately not sent)`.
+
+/// One JSON request body this workspace sends.
+struct RequestBody {
+    file: &'static str,
+    /// The `#[derive(Serialize)]` struct that is the body.
+    struct_name: &'static str,
+    /// The `components.schemas` entry the route takes.
+    schema: &'static str,
+    /// The route, for the failure message.
+    route: &'static str,
+    /// Properties the schema documents and the struct does not send, each
+    /// with the reason. See `fields`.
+    declined: &'static [Declined],
+}
+
+/// Request bodies this workspace sends.
 ///
 /// Both directions are checked, and the second one is the one that was
 /// missing. A key we send that the schema does not define is a rejected
@@ -19,13 +34,26 @@ use crate::{extract::*, spec::*};
 /// from `OverwriteBody`, and on `PUT draft:overwrite` an absent
 /// `conditionalRules` means "delete every published conditional rule".
 ///
-/// So an entry in the fourth field is a deliberate statement that the property
-/// is safe to omit, and the reason belongs in the doc comment of the struct
-/// that omits it. An empty list means "we send all of it", which is the
-/// strongest position and where both of these are.
-const REQUEST_BODIES: &[(&str, &str, &str, &[&str])] = &[
-    (CONFIGS_CLIENT, "OverwriteBody", "UpdateDraftRequest", &[]),
-    (CONFIGS_CLIENT, "PublishBody", "PublishDraftRequest", &[]),
+/// So an entry in `declined` is a deliberate statement that the property is
+/// safe to omit, with the reason beside it. An empty list means "we send all
+/// of it", which is the strongest position and where both of these are.
+const REQUEST_BODIES: &[RequestBody] = &[
+    RequestBody {
+        file: CONFIGS_CLIENT,
+        struct_name: "OverwriteBody",
+        schema: "UpdateDraftRequest",
+        route: "PUT /creator-configs-public-api/v1/configs/universes/{universeId}/repositories/\
+                {repository}/draft:overwrite",
+        declined: &[],
+    },
+    RequestBody {
+        file: CONFIGS_CLIENT,
+        struct_name: "PublishBody",
+        schema: "PublishDraftRequest",
+        route: "POST /creator-configs-public-api/v1/configs/universes/{universeId}/repositories/\
+                {repository}/publish",
+        declined: &[],
+    },
 ];
 
 /// The JSON keys a `#[derive(Serialize)]` struct puts on the wire, read from
@@ -150,7 +178,14 @@ fn every_request_body_matches_the_schema_the_spec_documents() {
     let root = repo_root();
     let spec = load_document(&root);
 
-    for (file, struct_name, schema_name, omitted) in REQUEST_BODIES {
+    for body in REQUEST_BODIES {
+        let RequestBody {
+            file,
+            struct_name,
+            schema: schema_name,
+            route,
+            declined,
+        } = body;
         // The configs client lives in rbx-core, wherever the manifest takes it from.
         let source = if *file == CONFIGS_CLIENT {
             crate::configs::rbx_core_root(&root).join(file)
@@ -200,19 +235,14 @@ fn every_request_body_matches_the_schema_the_spec_documents() {
             properties.keys().collect::<Vec<_>>()
         );
 
-        let unsent: Vec<&String> = properties
-            .keys()
-            .filter(|property| !keys.contains(property))
-            .filter(|property| !omitted.contains(&property.as_str()))
-            .collect();
+        let found = coverage(&spec, properties, &keys, declined);
         assert!(
-            unsent.is_empty(),
-            "components.schemas.{schema_name} documents {unsent:?}, which {struct_name} \
-             ({file}) neither sends nor declares as deliberately omitted. Read what the \
-             property does when absent before adding it to the omission list in \
-             REQUEST_BODIES: `conditionalRules` on `draft:overwrite` reads as \
-             \"delete every published conditional rule\", and that is how this became a \
-             test."
+            found.is_empty(),
+            "\n\n{struct_name} ({file}, {route}, components.schemas.{schema_name}):\n\n  {}\n\n\
+             Read what a property does when absent before declining it: `conditionalRules` \
+             on `draft:overwrite` reads as \"delete every published conditional rule\", and \
+             that is how this became a test.\n\n",
+            found.join("\n  ")
         );
     }
 }
