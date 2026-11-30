@@ -72,7 +72,7 @@ jobs:
       # It is worth as much as the LTO change: a cold build of this workspace
       # spends 126s of its 307s on the 416 crates in Cargo.lock, and those move
       # only when Cargo.lock does, which is what the key is built from.
-      - uses: Swatinem/rust-cache@c8037a86dde8214a8310e9f54a8fc61ab362aa31 # v2
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
       # Same pinned pair as ci.yml's cross job, installed the same way: the
       # wheel's zig is the one cargo-zigbuild runs (see
       # requirements-zigbuild.txt). Only the musl leg needs them.
