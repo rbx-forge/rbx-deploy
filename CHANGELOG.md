@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-11-30
+
+### Fixed
+
+- **`rbx shop` names an ignored key in every table, not only in passes,
+  products and badges.** A misspelled key under `[settings]`, `[codegen]`,
+  `[experience]`, `[owner]`, `[icons]`, `[gifts]` or `[include]` (for
+  example `default_trail`) parsed, set nothing and said nothing. So did a key
+  directly under `[envs.<name>]`, such as `[envs.prod.pass.VIP]` for
+  `passes`, whose overlay then never applied. Both now get the same warning
+  as an unknown pass key, under their own table name, and never fail the
+  load.
+- **The `rbxshop.toml` schema rejects `store_page` and `regional_pricing`.**
+  `rbx shop` refuses these keys since Roblox removed them, but the schema
+  still accepted them, so an editor called a file fine that the command then
+  stopped on. The schema now flags them on passes, products and their env
+  overlays, with the same replacement advice as the command.
+- **Schema descriptions keep code blocks and lists intact.** A fenced block
+  holding a blank line, or a paragraph leading straight into a fence, had its
+  lines joined in an editor's hover text, and list items ran together.
+
 ## [0.20.0] - 2026-11-30
 
 ### Added
@@ -1559,7 +1580,9 @@ as. The cookie is never written to disk. See `docs/cookie.md`.
 documented field names and a `schema_version`. Ids are strings, prices are
 numbers, and an optional field is absent rather than null.
 
-[Unreleased]: https://github.com/rbx-forge/rbx-deploy/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/rbx-forge/rbx-deploy/compare/v0.20.1...HEAD
+[0.20.1]: https://github.com/rbx-forge/rbx-deploy/compare/v0.20.0...v0.20.1
+[0.20.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.16.0...v0.17.0

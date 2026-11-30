@@ -19,7 +19,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.20.0"
+version = "0.20.1"
 edition = "2021"
 # Verified, not aspirational: 1.88 is the lowest toolchain that compiles the
 # workspace and its test targets. It is set by a dependency, not by our code:
