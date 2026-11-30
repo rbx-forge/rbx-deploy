@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-11-30
+
 ### Fixed
 
 - **`RBX_COOKIE=` (or `--cookie ""`) is no cookie.** Built on rbx-core 0.5.2: an empty or blank value is never sent as a `.ROBLOSECURITY=` header with no value, and it still keeps a signed-in Studio out, as documented. `rbx import` read it for its place listing without that check. A command that needs a cookie (`rbx meta sync` writing cookie-only fields, `rbx init`) now says the value is empty instead of suggesting to sign in to Studio.
@@ -1676,7 +1678,8 @@ as. The cookie is never written to disk. See `docs/cookie.md`.
 documented field names and a `schema_version`. Ids are strings, prices are
 numbers, and an optional field is absent rather than null.
 
-[Unreleased]: https://github.com/rbx-forge/rbx-deploy/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/rbx-forge/rbx-deploy/compare/v0.21.1...HEAD
+[0.21.1]: https://github.com/rbx-forge/rbx-deploy/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/rbx-forge/rbx-deploy/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.19.0...v0.20.0
