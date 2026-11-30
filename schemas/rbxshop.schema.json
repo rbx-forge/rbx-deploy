@@ -377,11 +377,17 @@
         },
         "regional_pricing": {
           "description": "Removed by Roblox, and refused by `rbx shop`: use `managed_pricing` instead, which includes regional pricing.",
-          "not": {}
+          "not": {},
+          "x-taplo": {
+            "hidden": true
+          }
         },
         "store_page": {
-          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. A developer product's Shop listing is set in Creator Hub (Monetization > Shop), which has no API.",
-          "not": {}
+          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. Roblox dropped the setting: a developer product's Shop listing is now set in Creator Hub (Monetization > Shop), which has no API.",
+          "not": {},
+          "x-taplo": {
+            "hidden": true
+          }
         },
         "trial": {
           "description": "Whether players can start a free trial of the pass, Roblox's `isTrialEnabled`. A trial is only offered while the pass is on sale.\n\nTri-state like `managed_pricing`: unset sends no field and leaves whatever Roblox has. Developer products have no trials, so the key exists on passes only.",
@@ -448,11 +454,17 @@
         },
         "regional_pricing": {
           "description": "Removed by Roblox, and refused by `rbx shop`: use `managed_pricing` instead, which includes regional pricing.",
-          "not": {}
+          "not": {},
+          "x-taplo": {
+            "hidden": true
+          }
         },
         "store_page": {
-          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. A developer product's Shop listing is set in Creator Hub (Monetization > Shop), which has no API.",
-          "not": {}
+          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. Roblox dropped the setting: a developer product's Shop listing is now set in Creator Hub (Monetization > Shop), which has no API.",
+          "not": {},
+          "x-taplo": {
+            "hidden": true
+          }
         },
         "trial": {
           "description": "An env can turn the trial on or off for this pass but, as with `managed_pricing`, cannot put it back to unset.",
@@ -513,11 +525,17 @@
         },
         "regional_pricing": {
           "description": "Removed by Roblox, and refused by `rbx shop`: use `managed_pricing` instead, which includes regional pricing.",
-          "not": {}
+          "not": {},
+          "x-taplo": {
+            "hidden": true
+          }
         },
         "store_page": {
-          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. A developer product's Shop listing is set in Creator Hub (Monetization > Shop), which has no API.",
-          "not": {}
+          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. Roblox dropped the setting: a developer product's Shop listing is now set in Creator Hub (Monetization > Shop), which has no API.",
+          "not": {},
+          "x-taplo": {
+            "hidden": true
+          }
         }
       },
       "required": [
@@ -580,11 +598,17 @@
         },
         "regional_pricing": {
           "description": "Removed by Roblox, and refused by `rbx shop`: use `managed_pricing` instead, which includes regional pricing.",
-          "not": {}
+          "not": {},
+          "x-taplo": {
+            "hidden": true
+          }
         },
         "store_page": {
-          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. A developer product's Shop listing is set in Creator Hub (Monetization > Shop), which has no API.",
-          "not": {}
+          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. Roblox dropped the setting: a developer product's Shop listing is now set in Creator Hub (Monetization > Shop), which has no API.",
+          "not": {},
+          "x-taplo": {
+            "hidden": true
+          }
         }
       }
     },
