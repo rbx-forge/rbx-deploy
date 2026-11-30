@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **An editor no longer offers `store_page` and `regional_pricing` as
+  completions.** The `rbxshop.toml` schema lists them since 0.20.1 so that it
+  can reject them, and taplo took the listing as a suggestion. They are now
+  hidden from completion and still flagged when written. The `store_page`
+  advice also reads right on a game pass, not only on a developer product.
+
 ## [0.20.1] - 2026-11-30
 
 ### Fixed

@@ -113,8 +113,9 @@ pub const REMOVED_ITEM_KEYS: &[(&str, &str)] = &[
     ),
     (
         "store_page",
-        "remove it. A developer product's Shop listing is set in Creator Hub \
-         (Monetization > Shop), which has no API.",
+        "remove it. Roblox dropped the setting: a developer product's Shop \
+         listing is now set in Creator Hub (Monetization > Shop), which has no \
+         API.",
     ),
 ];
 

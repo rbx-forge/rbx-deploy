@@ -114,7 +114,8 @@ fn finish<T: JsonSchema>(
 /// `additionalProperties` (which the rule forbids, since it would also reject
 /// keys from a newer release) it names only the removed keys. The description
 /// carries the advice from the tool's own list, read from it so the two cannot
-/// drift, and still shows as the hover text.
+/// drift, and still shows as the hover text. `x-taplo.hidden` keeps taplo from
+/// offering the removed keys as completions, now that they are listed.
 fn reject_removed_item_keys(body: &mut schemars::Schema) {
     let Some(Value::Object(definitions)) = body.get_mut("definitions") else {
         return;
@@ -137,6 +138,7 @@ fn reject_removed_item_keys(body: &mut schemars::Schema) {
                 serde_json::json!({
                     "description": format!("Removed by Roblox, and refused by `rbx shop`: {advice}"),
                     "not": {},
+                    "x-taplo": { "hidden": true },
                 }),
             );
         }
