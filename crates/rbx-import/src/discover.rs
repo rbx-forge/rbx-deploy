@@ -172,7 +172,7 @@ pub async fn fetch_places(
             if let Some(c) = cookie {
                 req = req.header(reqwest::header::COOKIE, rbx_core::session::cookie_header(c));
             }
-            Ok(req.send().await?)
+            Ok(rbx_core::cookie::send(req).await?)
         })
         .await
         .with_context(|| format!("Failed to list places for universe {universe_id}"))?;
@@ -228,7 +228,7 @@ async fn fetch_root_place_id(
         if let Some(c) = cookie {
             req = req.header(reqwest::header::COOKIE, rbx_core::session::cookie_header(c));
         }
-        Ok(req.send().await?)
+        Ok(rbx_core::cookie::send(req).await?)
     })
     .await
     .with_context(|| format!("Failed to resolve the root place of universe {universe_id}"))?;

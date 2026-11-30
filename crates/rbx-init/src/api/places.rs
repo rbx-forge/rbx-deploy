@@ -78,7 +78,7 @@ impl RbxClient {
                         req = req
                             .header(reqwest::header::COOKIE, rbx_core::session::cookie_header(c));
                     }
-                    Ok(req.send().await?)
+                    Ok(rbx_core::cookie::send(req).await?)
                 })
                 .await?;
             let body = response.text().await?;

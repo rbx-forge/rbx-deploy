@@ -114,12 +114,12 @@ impl RbxClient {
         let user: AuthenticatedUser = {
             let response = self
                 .execute_public(|| async {
-                    Ok(self
-                        .client
-                        .get(self.hosts().users.join("/v1/users/authenticated"))
-                        .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
-                        .send()
-                        .await?)
+                    Ok(rbx_core::cookie::send(
+                        self.client
+                            .get(self.hosts().users.join("/v1/users/authenticated"))
+                            .header(header::COOKIE, rbx_core::session::cookie_header(cookie)),
+                    )
+                    .await?)
                 })
                 .await?;
             let body = response.text().await?;

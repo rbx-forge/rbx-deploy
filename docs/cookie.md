@@ -69,7 +69,7 @@ The cookie lives in memory for the run and goes only into the `Cookie` header of
 
 ## When Roblox rotates it
 
-Roblox may answer a request with a new `.ROBLOSECURITY` value. `rbx` sends that value for the rest of the run, keeps it in memory only, and prints one warning on stderr. The cookie you stored is then on its way out: replace `RBX_COOKIE` (or what you pass to `--cookie`) with a fresh one. A cookie read from Roblox Studio is not written back; Studio renews its own session, so if a later run reports an expired session, open Studio once.
+Roblox may answer a request with a new `.ROBLOSECURITY` value. `rbx` sends that value for the rest of the run, keeps it in memory only, and prints one warning on stderr. The cookie you stored is then on its way out: replace `RBX_COOKIE` (or what you pass to `--cookie`) with a fresh one. A cookie read from Roblox Studio is not written back to Studio: if requests start failing, sign in to Studio again. A new value is taken only from the answer to a request that carried the cookie, and a `Set-Cookie` that deletes it is ignored.
 
 ## Turning it off
 

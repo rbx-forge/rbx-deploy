@@ -126,7 +126,7 @@ impl RbxClient {
     /// `rbx-core`, which is also where `list-groups` gets the account it lists
     /// for, so a run that does both spends one round trip, not two.
     ///
-    /// A missing cookie is `cookie_header`'s error to raise, at the call that
+    /// A missing cookie is `cookie()`'s error to raise, at the call that
     /// needs one.
     pub async fn require_valid_session(&self) -> Result<()> {
         let Some(cookie) = self.cookie.as_deref() else {
