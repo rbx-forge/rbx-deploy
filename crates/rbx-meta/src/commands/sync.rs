@@ -3,7 +3,7 @@ use colored::Colorize;
 
 use crate::api::RbxClient;
 use crate::commands::pull::{read_remote, RemoteRead};
-use crate::config::{Config, Game, MediaConfig, MediaSet};
+use crate::config::{Access, Config, Game, MediaConfig, MediaSet};
 use crate::ctx::MetaCtx;
 use crate::diff::{build_plan, desired_order, IconPlan, SyncPlan};
 use crate::lockfile::{
@@ -254,7 +254,8 @@ async fn run_with(
     }
     if writes_with_cookie && cookie.is_none() {
         bail!(
-            "Cannot apply legacy / cookie-only fields (server_fill / allow_copying / visibility / \
+            "Cannot apply legacy / cookie-only fields (server_fill / allow_copying / \
+             visibility = \"limited\" / \
              studio_access_to_apis_allowed / mesh_and_image_apis_allowed / beta_mode / \
              genre / avatar / \
              engine_avatar_settings / paid_access / permissions) without a cookie. \
@@ -1000,7 +1001,11 @@ fn print_plan(plan: &SyncPlan, env: &str) {
     }
 
     if let Some(v) = &plan.visibility_change {
-        println!("\n  {} visibility (cookie): → {}", "▸".cyan(), v);
+        let credential = match v {
+            Access::Limited(_) => "cookie",
+            Access::Public | Access::Private => "key",
+        };
+        println!("\n  {} visibility ({credential}): → {}", "▸".cyan(), v);
     }
 
     if let Some(b) = plan.beta_mode_change {
@@ -1434,6 +1439,23 @@ mod ordering_tests {
             .await;
     }
 
+    /// The anonymous read-back that follows a key switch, answering `active`
+    /// and `audiences`. Mounted above `accept_everything`, whose `{}` would
+    /// read as an unknown state and fail the switch.
+    async fn state_reads(server: &MockServer, active: bool, audiences: &[u8]) {
+        Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path(format!(
+                "/v1/universes/{UNIVERSE}"
+            )))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "isActive": active, "audiences": audiences })),
+            )
+            .with_priority(1)
+            .mount(server)
+            .await;
+    }
+
     async fn paths_in_order(server: &MockServer) -> Vec<String> {
         server
             .received_requests()
@@ -1605,6 +1627,7 @@ mod ordering_tests {
     #[tokio::test]
     async fn going_public_activates_before_every_other_call() {
         let server = MockServer::start().await;
+        state_reads(&server, true, &[4]).await;
         accept_everything(&server).await;
 
         let plan = SyncPlan {
@@ -1626,6 +1649,7 @@ mod ordering_tests {
     #[tokio::test]
     async fn going_private_deactivates_after_every_other_call() {
         let server = MockServer::start().await;
+        state_reads(&server, false, &[1]).await;
         accept_everything(&server).await;
 
         let plan = SyncPlan {
@@ -1648,6 +1672,7 @@ mod ordering_tests {
     #[tokio::test]
     async fn the_two_directions_put_the_visibility_call_on_opposite_sides() {
         let server = MockServer::start().await;
+        state_reads(&server, true, &[4]).await;
         accept_everything(&server).await;
         let public = apply(
             &SyncPlan {
@@ -1660,6 +1685,7 @@ mod ordering_tests {
         .await;
 
         let other = MockServer::start().await;
+        state_reads(&other, false, &[1]).await;
         accept_everything(&other).await;
         let private = apply(
             &SyncPlan {
@@ -1671,29 +1697,82 @@ mod ordering_tests {
         )
         .await;
 
-        // Each direction is a pair: the audience PATCH and the (de)activate.
-        assert_eq!(position(&public, CONFIG), 0, "{public:?}");
-        assert_eq!(position(&public, "/activate"), 1, "{public:?}");
+        // Each direction is a pair: the switch with the key, and the
+        // anonymous read-back. No audience PATCH: that is `limited` only.
+        let read_back = format!("/v1/universes/{UNIVERSE}");
+        assert_eq!(position(&public, "/activate"), 0, "{public:?}");
+        assert!(public[1].ends_with(&read_back), "{public:?}");
         assert_eq!(
             position(&private, "/deactivate"),
             private.len() - 2,
             "{private:?}"
         );
-        assert_eq!(
-            rposition(&private, CONFIG),
-            private.len() - 1,
+        assert!(
+            private[private.len() - 1].ends_with(&read_back),
             "{private:?}"
+        );
+        assert!(
+            !public.iter().chain(&private).any(|p| p.contains(CONFIG)),
+            "public and private send no audience: {public:?} {private:?}"
+        );
+    }
+
+    /// Public and private are the key's now, so a plan whose only cookie
+    /// work would have been one of them asks for no cookie. `limited` still
+    /// does: its audience has no key route.
+    #[test]
+    fn only_a_limited_audience_needs_the_cookie() {
+        let needs = |access: Access| {
+            SyncPlan {
+                visibility_change: Some(access),
+                ..SyncPlan::default()
+            }
+            .needs_cookie()
+        };
+        assert!(!needs(Access::Public));
+        assert!(!needs(Access::Private));
+        assert!(needs(limited(&[Audience::Playtesters])));
+    }
+
+    /// The key switch goes through with no cookie at all, and never asks
+    /// about a session it does not use.
+    #[tokio::test]
+    async fn going_public_needs_no_cookie() {
+        let server = MockServer::start().await;
+        state_reads(&server, true, &[4]).await;
+        accept_everything(&server).await;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut lockfile = Lockfile::default();
+        let client = RbxClient::new(Some("test-key".into()), None, UNIVERSE, PLACE, false, None)
+            .with_base_url(server.uri())
+            .with_legacy_base_url(server.uri())
+            .with_users_base_url("http://127.0.0.1:1");
+
+        apply_plan(
+            &client,
+            &SyncPlan {
+                visibility_change: Some(Access::Public),
+                ..SyncPlan::default()
+            },
+            &Game::default(),
+            ApplyTarget {
+                env: "test",
+                universe_id: UNIVERSE,
+                place_id: PLACE,
+            },
+            &mut lockfile,
+            &dir.path().join(LOCKFILE_NAME),
+        )
+        .await
+        .expect("public goes through the key");
+
+        assert_eq!(
+            lockfile.env_view("test").game.access(),
+            Some(Access::Public)
         );
     }
 
     const CONFIG: &str = "/v2/universes/111/configuration";
-
-    fn rposition(paths: &[String], needle: &str) -> usize {
-        paths
-            .iter()
-            .rposition(|p| p.contains(needle))
-            .unwrap_or_else(|| panic!("{needle} was never requested; got {paths:?}"))
-    }
 
     fn limited(audience: &[Audience]) -> Access {
         Access::Limited(audience.iter().copied().collect())
@@ -1942,7 +2021,7 @@ mod ordering_tests {
         apply_plan(
             &client,
             &SyncPlan {
-                visibility_change: Some(Access::Public),
+                visibility_change: Some(limited(&[Audience::Friends])),
                 universe_patch: universe_patch(),
                 ..SyncPlan::default()
             },

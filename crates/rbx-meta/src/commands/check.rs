@@ -15,7 +15,7 @@ use colored::Colorize;
 
 use rbx_core::generated::Drift;
 
-use crate::config::Config;
+use crate::config::{Access, Config};
 use crate::ctx::MetaCtx;
 use crate::diff::{build_plan, IconPlan};
 use crate::lockfile::{Lockfile, LOCKFILE_NAME};
@@ -126,7 +126,11 @@ fn report_env(
     }
 
     if let Some(v) = &plan.visibility_change {
-        println!("\n  {} visibility (cookie): → {}", "▸".cyan(), v);
+        let credential = match v {
+            Access::Limited(_) => "cookie",
+            Access::Public | Access::Private => "key",
+        };
+        println!("\n  {} visibility ({credential}): → {}", "▸".cyan(), v);
     }
 
     if let Some(b) = plan.beta_mode_change {

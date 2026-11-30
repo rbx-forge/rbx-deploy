@@ -14,7 +14,7 @@ name = "My Awesome Game"
 description = "A really fun multiplayer game."
 server_size = 50
 voice_chat = false
-visibility = "public"        # cookie to write
+visibility = "public"        # key; "limited" needs the cookie
 studio_access_to_apis_allowed = true   # cookie
 mesh_and_image_apis_allowed = true     # cookie
 beta_mode = false                      # cookie
@@ -54,7 +54,7 @@ visibility = "private"
 | `description` | string | key | Description |
 | `server_size` | integer | key | Max players per server |
 | `voice_chat` | bool | key | In-experience voice chat |
-| `visibility` | string | cookie | `"public"`, `"limited"` or `"private"`. See [Visibility and audience](#visibility-and-audience) |
+| `visibility` | string | key, cookie for `limited` | `"public"`, `"limited"` or `"private"`. See [Visibility and audience](#visibility-and-audience) |
 | `audience` | string[] | cookie | With `limited` only: `"playtesters"`, `"friends"` (Community Members on a group experience), or both |
 | `allow_copying` | bool | cookie | The "copy this place" button. Not a protection |
 | `studio_access_to_apis_allowed` | bool | cookie | Studio scripts may call data stores and Open Cloud |
@@ -213,7 +213,16 @@ A separate set, with no language. Roblox serves one image per player through a p
 | Limited, both | `visibility = "limited"`, `audience = ["playtesters", "friends"]` |
 | Public | `visibility = "public"` |
 
-`audience` is required with `limited` and refused otherwise. Reading needs no credential, so `pull` gets it without a cookie; writing needs the cookie.
+`audience` is required with `limited` and refused otherwise. Reading needs no credential, so `pull` gets it without a cookie.
+
+Writing:
+
+- **`public` and `private`** use the API key, with `legacy-universe:manage`: `sync` activates or deactivates the universe on `apis.roblox.com/legacy-develop/v1/universes/<id>/activate` (or `deactivate`). The scope has no universe target, so such a key can switch every universe its owner has. That is still far less than the cookie it replaces.
+- **`limited`** keeps the cookie. Its audience is a list on the legacy configuration PATCH, which has no key route, and the switch that goes with it is sent with the same cookie.
+
+Roblox has answered `504` to an `activate` that worked, so `sync` reads the state back after every switch, whatever the call answered, and a state that does not match is an error rather than a success. Activate and deactivate only switch a universe on and off: leaving `limited` for `public` or `private` this way does not clear the audience, and the read-back says so. Set it in the Creator Hub, or sync `limited` with the cookie first.
+
+The key route rests on a measurement on a test universe ([#89](https://github.com/rbx-forge/rbx-deploy/issues/89)): with its content questionnaire filed, `activate` took it from private to public and `deactivate` took it back. Without the questionnaire, `activate` answers `403` with a message that reads like a missing scope. Open Cloud's own `PATCH /cloud/v2/universes/<id>` accepts `visibility` in its specification, but answered `200` to `PUBLIC` and changed nothing when tried on 2026-11-30, so it is not used.
 
 ## Write-only fields
 
@@ -232,7 +241,7 @@ The API key cannot write these, so a `sync` whose plan touches one needs a cooki
 
 | Field | Roblox feature request for a key route |
 | --- | --- |
-| `game.visibility`, `game.audience` | [Friends-only access](https://devforum.roblox.com/t/friends-only-access-cant-be-managed-in-automated-deployments/4892105) |
+| `game.visibility = "limited"`, `game.audience` | [Friends-only access](https://devforum.roblox.com/t/friends-only-access-cant-be-managed-in-automated-deployments/4892105) |
 | `game.server_fill` | [Server fill](https://devforum.roblox.com/t/a-places-server-fill-settings-cant-be-kept-consistent-across-environments-or-managed-in-automated-deployments/4892162) |
 | `game.allow_copying` | [Allow Copying](https://devforum.roblox.com/t/a-places-allow-copying-setting-cant-be-read-or-enforced-in-automated-deployments/4892136) |
 | `game.studio_access_to_apis_allowed` | [Studio access to API services](https://devforum.roblox.com/t/enable-studio-access-to-api-services-cant-be-managed-per-environment-in-automated-deployments/4892091) |

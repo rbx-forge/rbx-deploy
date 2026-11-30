@@ -1,5 +1,5 @@
 //! Legacy cookie-based endpoints for fields that Open Cloud v2 does not expose yet
-//! (server_fill / customSocialSlotsCount, allow_copying, ...).
+//! (server_fill / customSocialSlotsCount, allow_copying, a limited audience, ...).
 //!
 //! These hit `https://develop.roblox.com/v2/places/{id}` with an `.ROBLOSECURITY`
 //! cookie. The first state-changing request returns 403 with an `x-csrf-token`
@@ -303,8 +303,11 @@ impl RbxClient {
         Ok(parsed.audiences.as_deref().and_then(Access::from_audiences))
     }
 
-    /// Set who can play, the way Creator Hub does: the `audiences` list on the
-    /// v2 configuration PATCH, then activate or deactivate to match.
+    /// Set a `limited` audience, the way Creator Hub does: the `audiences`
+    /// list on the v2 configuration PATCH, then activate or deactivate to
+    /// match. Cookie for both halves, because the audience has no key route.
+    /// `public` and `private` go through the key instead: see
+    /// `crate::api::activation`.
     ///
     /// The two halves run in the order Creator Hub runs them. Toward an
     /// inactive setting it deactivates first; toward an active one it writes
@@ -312,7 +315,7 @@ impl RbxClient {
     /// universe activated before its audience is narrowed would be public for
     /// the length of a round trip, and Limited ⟩ Friends is the setting where
     /// that is least acceptable.
-    pub async fn set_universe_access(&self, access: &Access) -> Result<()> {
+    pub(crate) async fn set_limited_access(&self, access: &Access) -> Result<()> {
         let body = serde_json::json!({ "audiences": access.to_audiences() });
         if access.is_active() {
             self.patch_universe_config_legacy(body).await?;
@@ -323,9 +326,9 @@ impl RbxClient {
         }
     }
 
-    /// Activate the universe. Legacy endpoint, requires cookie. Called through
-    /// [`Self::set_universe_access`], which pairs it with the audience.
-    pub async fn activate_universe(&self) -> Result<()> {
+    /// Activate the universe with the cookie. Called through
+    /// [`Self::set_limited_access`] only, which pairs it with the audience.
+    async fn activate_universe(&self) -> Result<()> {
         let cookie = self.cookie_header()?.to_string();
         let url = self.legacy_url(&format!(
             "{}/{}/activate",
@@ -354,9 +357,9 @@ impl RbxClient {
         })
     }
 
-    /// Deactivate the universe. Legacy endpoint, requires cookie. Called
-    /// through [`Self::set_universe_access`].
-    pub async fn deactivate_universe(&self) -> Result<()> {
+    /// Deactivate the universe with the cookie. Called through
+    /// [`Self::set_limited_access`] only.
+    async fn deactivate_universe(&self) -> Result<()> {
         let cookie = self.cookie_header()?.to_string();
         let url = self.legacy_url(&format!(
             "{}/{}/deactivate",

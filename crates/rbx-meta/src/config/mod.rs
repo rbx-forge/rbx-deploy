@@ -75,7 +75,9 @@ pub struct Game {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allow_copying: Option<bool>,
 
-    /// Who can play: "public", "limited" or "private". Write requires cookie.
+    /// Who can play: "public", "limited" or "private". "public" and "private"
+    /// are written with the API key (`legacy-universe:manage`); "limited"
+    /// requires cookie.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visibility: Option<Visibility>,
 
@@ -600,7 +602,7 @@ place_id = 0          # Your root place ID (omit if you use --env)
 # server_size = 50          # Max concurrent players per server
 # voice_chat = false
 # allow_copying = false              # REQUIRES cookie
-# visibility = "public"              # "public" | "limited" | "private", REQUIRES cookie to change
+# visibility = "public"              # "public" | "limited" | "private". Key with legacy-universe:manage; "limited" REQUIRES cookie
 # audience = ["playtesters"]         # limited only: "playtesters" and/or "friends" (community members for a group)
 # studio_access_to_apis_allowed = false  # REQUIRES cookie. Lets Studio scripts call Open Cloud / data store APIs
 # mesh_and_image_apis_allowed = false    # REQUIRES cookie. EditableMesh / EditableImage in published experiences
