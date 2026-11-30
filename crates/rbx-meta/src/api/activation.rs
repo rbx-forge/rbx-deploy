@@ -48,7 +48,6 @@ const READBACK_INTERVAL: Duration = Duration::from_secs(2);
 #[cfg(test)]
 const READBACK_INTERVAL: Duration = Duration::from_millis(5);
 
-const KEY_SWITCH_PATH: &str = "/legacy-develop/v1/universes";
 const UNIVERSE_PATH: &str = "/v1/universes";
 
 /// What `GET develop.roblox.com/v1/universes/{id}` says about who can play.
@@ -93,12 +92,18 @@ impl RbxClient {
     /// the state back until it matches.
     async fn switch_universe(&self, target: &Access) -> Result<()> {
         let api_key = self.api_key_header()?.to_string();
-        let verb = if target.is_active() {
-            "activate"
+        // Two literal paths rather than one with the verb spliced in, so the
+        // spec-drift test can match each against Roblox's document.
+        let (verb, url) = if target.is_active() {
+            let path = format!("/legacy-develop/v1/universes/{}/activate", self.universe_id);
+            ("activate", self.api_url(&path))
         } else {
-            "deactivate"
+            let path = format!(
+                "/legacy-develop/v1/universes/{}/deactivate",
+                self.universe_id
+            );
+            ("deactivate", self.api_url(&path))
         };
-        let url = self.api_url(&format!("{KEY_SWITCH_PATH}/{}/{verb}", self.universe_id));
 
         let response = self
             .client
