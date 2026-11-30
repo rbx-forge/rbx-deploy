@@ -237,7 +237,9 @@ async fn a_rotated_cookie_is_sent_by_the_next_request() {
         .mount(&server)
         .await;
 
-    // What cookie resolution does for a run; no other test here holds one.
+    // What cookie resolution does for a run. The holder is process-wide: the
+    // lock keeps other tests that hold one out, and releases it at the end.
+    let _lock = rbx_core::cookie::test_lock();
     rbx_core::cookie::hold("before-rotation", rbx_core::cookie::CookieSource::Explicit);
     let client = RbxClient::new(None, Some("before-rotation".into()), 1, PLACE, false, None)
         .with_legacy_base_url(server.uri());

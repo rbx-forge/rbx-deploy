@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A session cookie that Roblox rotates during a run is followed.** Roblox
+  may answer a request with a new `.ROBLOSECURITY` value (`Set-Cookie`), and
+  the old one can then be refused. Built on rbx-core 0.5.0, `rbx meta`,
+  `rbx init` and `rbx import` send the new value for the rest of the run, and
+  the first rotation prints one warning on stderr: a cookie from `--cookie` or
+  `RBX_COOKIE` will expire and has to be replaced, and if one read from
+  Roblox Studio starts failing, sign in to Studio again. A new value is taken
+  only from the answer to a request that carried the cookie, and a
+  `Set-Cookie` that deletes it is ignored. The value is never printed, logged
+  or written anywhere, Studio's credential store included.
+
 ### Changed
 
 - **`rbx meta sync` sets `visibility = "public"` and `"private"` with the
@@ -19,14 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its audience has no key route. Open Cloud's own universe PATCH answers
   `200` to `visibility` and changes nothing, so it is not used.
   ([#89](https://github.com/rbx-forge/rbx-deploy/issues/89))
-- **A session cookie that Roblox rotates during a run is followed.** Roblox
-  may answer a request with a new `.ROBLOSECURITY` value (`Set-Cookie`), and
-  the old one can then be refused. Built on rbx-core 0.4.0, `rbx meta`,
-  `rbx init` and `rbx import` send the new value for the rest of the run, and
-  the first rotation prints one warning on stderr: a cookie from `--cookie` or
-  `RBX_COOKIE` will expire and has to be replaced, while one read from Roblox
-  Studio is renewed by Studio. The value is never printed, logged or written
-  anywhere, Studio's credential store included.
 - **`rbx meta sync` writes the experience's own icon and thumbnails with the
   API key, no longer with the cookie.** Roblox documented the route in
   November 2026: each new image is uploaded as an asset of the experience's
@@ -37,6 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the list stays in the owner's inventory.
 
 ### Fixed
+
+- **`rbx import` sends a `--cookie` passed without its `.ROBLOSECURITY=`
+  prefix.** Its place listing sent the value as the whole `Cookie` header,
+  so a bare value, the form most people paste, reached Roblox under no name.
+  The value now goes through the same normalisation as every other command:
+  bare, prefixed, or a whole `Cookie` header copied from a browser, it leaves
+  with one `.ROBLOSECURITY=` prefix.
 
 - **`rbx meta sync` refuses `visibility = "public"` before switching on a
   universe whose audience lacks Everyone.** Activate only switches a

@@ -25,13 +25,12 @@ impl RbxClient {
         let cookie = self.cookie_header()?.to_string();
         let url = self.api_url(&format!("{}/release_status/{}", PATH, self.universe_id));
 
-        let response = self
-            .client
-            .get(&url)
-            .header(header::COOKIE, rbx_core::session::cookie_header(&cookie))
-            .send()
-            .await?;
-        rbx_core::cookie::observe(&response);
+        let response = rbx_core::cookie::send(
+            self.client
+                .get(&url)
+                .header(header::COOKIE, rbx_core::session::cookie_header(&cookie)),
+        )
+        .await?;
 
         let status = response.status();
         let body = response.text().await?;

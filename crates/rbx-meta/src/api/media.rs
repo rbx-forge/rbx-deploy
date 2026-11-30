@@ -320,8 +320,7 @@ impl RbxClient {
         if let Some(c) = &self.cookie {
             req = req.header(header::COOKIE, rbx_core::session::cookie_header(c));
         }
-        let response = req.send().await?;
-        rbx_core::cookie::observe(&response);
+        let response = rbx_core::cookie::send(req).await?;
         let status = response.status();
         let body = response.text().await?;
         if !status.is_success() {
@@ -365,8 +364,7 @@ impl RbxClient {
         if let Some(c) = &self.cookie {
             req = req.header(header::COOKIE, rbx_core::session::cookie_header(c));
         }
-        let response = req.send().await?;
-        rbx_core::cookie::observe(&response);
+        let response = rbx_core::cookie::send(req).await?;
         let status = response.status();
         let body = response.text().await?;
         if !status.is_success() {
