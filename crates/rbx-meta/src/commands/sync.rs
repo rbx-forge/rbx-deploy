@@ -174,7 +174,41 @@ async fn run_with(
             .zip(remote.audiences.as_deref())
             .filter(|(target, audiences)| audience_to_write(target, audiences).is_some())
             .map(|(_, audiences)| audiences.to_vec());
-        print_plan(&plan, env);
+
+        // Own media goes on the start place. Refused here, before anything is
+        // written, when the env's place is another one: the universe read
+        // above names the start place.
+        if target == MediaSet::Own && plan.has_media_work() {
+            check_start_place(&remote.universe, *universe_id, *place_id)?;
+        }
+
+        // Whether a cookie will be there for an audience the key cannot
+        // write, asked now so the plan can say which of the two happens.
+        if plan.visibility_audience.is_some() && cookie.is_none() {
+            cookie = resolve_cookie();
+        }
+        print_plan(&plan, env, cookie.is_some());
+
+        // Uploads kept for a retry whose image the config no longer declares
+        // will never be attached: dropped, like the stale entries below.
+        if target == MediaSet::Own {
+            let declared = declared_hashes(&plan, &lock_media);
+            let stale = lockfile
+                .env_view(env)
+                .media
+                .uploaded
+                .iter()
+                .filter(|m| !declared.contains(m.hash.as_str()))
+                .count();
+            if stale > 0 && !dry_run {
+                lockfile
+                    .env_mut(env)
+                    .media
+                    .uploaded
+                    .retain(|m| declared.contains(m.hash.as_str()));
+                lockfile.save(&lockfile_path)?;
+            }
+        }
 
         // Lockfile bookkeeping, before the "nothing to do" exit and outside the
         // confirmation gate below.
@@ -878,6 +912,19 @@ async fn apply_own_thumbnails(
         .filter_map(|m| m.image_id)
         .chain(plan.deletes.iter().copied())
         .collect();
+    // Images an earlier run uploaded and may already have attached before it
+    // failed: they are this file's, not unknown ones to keep.
+    let known: std::collections::HashSet<u64> = known
+        .into_iter()
+        .chain(
+            lockfile
+                .env_view(env)
+                .media
+                .uploaded
+                .iter()
+                .filter_map(|m| m.image_id),
+        )
+        .collect();
     let foreign: Vec<Preview> = current
         .iter()
         .filter(|p| p.asset_id().is_none_or(|id| !known.contains(&id)))
@@ -1225,7 +1272,55 @@ fn imageless_thumbnails(thumbnails: &[MediaLock]) -> usize {
     thumbnails.iter().filter(|m| m.image_id.is_none()).count()
 }
 
-fn print_plan(plan: &SyncPlan, env: &str) {
+/// Refuse own media on a place that is not the universe's start place.
+///
+/// The universe read in the planning pass names it, so this costs no call,
+/// and runs before anything is written: a wrong `place_id` found at the
+/// media step would leave the rest of the run applied.
+fn check_start_place(
+    universe: &crate::api::models::Universe,
+    universe_id: u64,
+    place_id: u64,
+) -> Result<()> {
+    let root = universe
+        .root_place
+        .as_deref()
+        .and_then(|p| p.rsplit('/').next())
+        .and_then(|id| id.parse::<u64>().ok());
+    match root {
+        Some(root) if root != place_id => bail!(
+            "place {place_id} is not the start place of universe {universe_id} (that is \
+             {root}). The experience's icon and thumbnails are the start place's: set the env's \
+             place_id to {root}, or nothing written there shows on the experience page. \
+             Nothing was written."
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// The hashes of the own icon and thumbnails the config declares: the plan
+/// holds every declared thumbnail as a slot, and the icon as an upload, or
+/// as the lockfile's when it did not change.
+fn declared_hashes<'a>(
+    plan: &'a SyncPlan,
+    lock: &'a MediaLockfile,
+) -> std::collections::HashSet<&'a str> {
+    use crate::diff::ThumbSlot;
+    let icon = match &plan.icon {
+        IconPlan::Upload { hash, .. } => Some(hash.as_str()),
+        IconPlan::None => lock.icon.as_ref().map(|m| m.hash.as_str()),
+    };
+    plan.thumbnails
+        .slots
+        .iter()
+        .map(|slot| match slot {
+            ThumbSlot::Keep { hash, .. } | ThumbSlot::NewUpload { hash } => hash.as_str(),
+        })
+        .chain(icon)
+        .collect()
+}
+
+fn print_plan(plan: &SyncPlan, env: &str, has_cookie: bool) {
     if plan.is_empty() {
         return;
     }
@@ -1267,7 +1362,8 @@ fn print_plan(plan: &SyncPlan, env: &str) {
     if let Some(v) = &plan.visibility_change {
         let credential = match (v, &plan.visibility_audience) {
             (Access::Limited(_), _) => "cookie",
-            (_, Some(_)) => "key, audience via cookie",
+            (_, Some(_)) if has_cookie => "key, audience via cookie",
+            (_, Some(_)) => "key, audience needs a cookie",
             (_, None) => "key",
         };
         println!("\n  {} visibility ({credential}): → {}", "▸".cyan(), v);
@@ -2327,6 +2423,62 @@ mod ordering_tests {
         .await
         .expect_err("the read is refused");
         assert!(format!("{error:#}").contains("asset:read"), "{error:#}");
+    }
+
+    /// An earlier run uploaded the image and its previews PATCH landed, but the
+    /// run failed before recording it. The image is in `uploaded`, and on the
+    /// place: it is reused, not uploaded again, and not kept a second time as
+    /// an unknown thumbnail.
+    #[tokio::test]
+    async fn an_upload_already_attached_is_neither_reuploaded_nor_doubled() {
+        let server = MockServer::start().await;
+        own_media_universe(&server, PLACE).await;
+        image_upload(&server, "777", 0).await;
+        Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path(format!(
+                "/assets/v1/assets/{PLACE}"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "previews": [{ "asset": "assets/777" }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(wiremock::matchers::method("PATCH"))
+            .and(wiremock::matchers::path(format!(
+                "/assets/v1/assets/{PLACE}"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "path": "operations/p", "done": true, "response": {}
+            })))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut lockfile = Lockfile::default();
+        lockfile.env_mut("test").media.written_for = Some(MediaSet::Own.lock_key());
+        lockfile.env_mut("test").media.uploaded = vec![MediaLock {
+            hash: "new".into(),
+            image_id: Some(777),
+        }];
+
+        apply_with_key(&server, &one_new_thumbnail(), &mut lockfile, &dir)
+            .await
+            .expect("the list is already right");
+
+        let media = lockfile.env_view("test").media;
+        assert_eq!(media.thumbnails[0].image_id, Some(777));
+        assert!(media.uploaded.is_empty());
+    }
+
+    #[test]
+    fn own_media_on_another_place_is_refused_at_plan_time() {
+        let universe: crate::api::models::Universe = serde_json::from_value(json!({
+            "rootPlace": format!("universes/{UNIVERSE}/places/555")
+        }))
+        .unwrap();
+        let error = check_start_place(&universe, UNIVERSE, PLACE).unwrap_err();
+        assert!(error.to_string().contains("Nothing was written"), "{error}");
+        assert!(check_start_place(&universe, UNIVERSE, 555).is_ok());
     }
 
     /// Unknown thumbnails are kept, so they count: ten of them plus one

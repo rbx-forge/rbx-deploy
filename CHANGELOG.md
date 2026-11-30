@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `asset:read` and `asset:write` for the experience's own icon and
   thumbnails, which no longer use the cookie.
 
+Two refusals to expect:
+
+- A universe made private by 0.20.1 is switched off with only Editors in its
+  audience. Going public again needs a cookie, with which `sync` writes the
+  audience, or one change of Audience to Everyone in the Creator Hub.
+- Own media (`media.icon`, `media.thumbnails` without `language_code`) on an
+  env whose `place_id` is not the universe's start place is refused before
+  anything is written.
+
 ### Added
 
 - **A session cookie that Roblox rotates during a run is followed.** Roblox

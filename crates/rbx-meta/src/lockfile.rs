@@ -207,11 +207,14 @@ impl MediaLockfile {
             || self.written_for.as_deref() == Some(target.lock_key().as_str())
     }
 
-    /// This section with the icon and thumbnails dropped and the Home Page
-    /// list kept: what is left once a different language set is written.
+    /// This section with the icon and thumbnails dropped, and the Home Page
+    /// list and the pending uploads kept: what is left once a different
+    /// language set is written.
     pub fn without_language_set(&self) -> Self {
         Self {
             home_thumbnails: self.home_thumbnails.clone(),
+            // The owner's images, not ids of either set: still reusable.
+            uploaded: self.uploaded.clone(),
             ..Self::default()
         }
     }

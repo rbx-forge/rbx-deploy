@@ -566,3 +566,73 @@ fn the_audience_to_write_is_what_0_20_1_sent() {
     assert_eq!(audience_to_write(&Access::Private, &[4]), None);
     assert_eq!(audience_to_write(&Access::Private, &[1, 3]), None);
 }
+
+/// Everyone was written with the cookie, then the activate was refused: the
+/// universe is half changed, and the error says from what to what, and that
+/// the next run finishes once the cause is fixed.
+#[tokio::test]
+async fn a_refused_activate_after_the_audience_write_says_it_was_written() {
+    let server = MockServer::start().await;
+    switch_answers(&server, "activate", 403).await;
+    config_accepts(&server).await;
+    state_reads(&server, false, &[1, 2]).await;
+
+    let error = client_with_cookie(&server)
+        .set_universe_access(&Access::Public)
+        .await
+        .unwrap_err();
+    let chain = format!("{error:#}");
+
+    assert!(chain.contains("already changed"), "{chain}");
+    assert!(
+        chain.contains("from Editors, Playtesters to Everyone"),
+        "{chain}"
+    );
+    assert!(chain.contains("next sync finishes"), "{chain}");
+    assert!(chain.contains("legacy-universe:manage"), "{chain}");
+}
+
+/// Going private, the read before the switch failing does not block it:
+/// switching off is the safe direction, and the read-back still decides.
+#[tokio::test]
+async fn a_failed_read_before_deactivating_does_not_block_it() {
+    let server = MockServer::start().await;
+    switch_answers(&server, "deactivate", 200).await;
+    Mock::given(method("GET"))
+        .and(path(state_path()))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    state_reads(&server, false, &[1]).await;
+
+    client(&server)
+        .set_universe_access(&Access::Private)
+        .await
+        .unwrap();
+    assert!(paths(&server)
+        .await
+        .contains(&format!("POST {}", switch_path("deactivate"))));
+}
+
+/// Going private with Playtesters listed: the switch-off landed, the cookie
+/// write did not. The error says the universe is already off.
+#[tokio::test]
+async fn a_failed_audience_write_after_deactivating_says_it_is_off() {
+    let server = MockServer::start().await;
+    switch_answers(&server, "deactivate", 200).await;
+    Mock::given(method("PATCH"))
+        .and(path(CONFIG_PATH))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    state_reads(&server, true, &[1, 2]).await;
+
+    let error = client_with_cookie(&server)
+        .set_universe_access(&Access::Private)
+        .await
+        .unwrap_err();
+    let chain = format!("{error:#}");
+    assert!(chain.contains("already switched off"), "{chain}");
+}
