@@ -155,17 +155,26 @@ fn reject_removed_item_keys(body: &mut schemars::Schema) {
 /// always keep their newlines. A list item starts a line of its own and takes
 /// its wrapped continuation lines, so a bulleted list stays a list in an
 /// editor tooltip instead of running together into one sentence.
+///
+/// A fence is three or more backticks or tildes, as in CommonMark, and only a
+/// run of the same character at least as long closes it. So a `~~~` block can
+/// show a line of backticks, and the other way round, without the pass taking
+/// it for the end of the block.
 fn unwrap_paragraphs(text: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     // Whether the last line pushed is prose or a list item that the next prose
     // line continues.
     let mut open = false;
-    let mut in_fence = false;
+    // The character and length of the fence the pass is inside, if any.
+    let mut fence: Option<(char, usize)> = None;
     for line in text.lines() {
         let trimmed = line.trim_start();
-        if in_fence || trimmed.starts_with("```") {
-            if trimmed.starts_with("```") {
-                in_fence = !in_fence;
+        let marker = fence_marker(trimmed);
+        if fence.is_some() || marker.is_some() {
+            match (fence, marker) {
+                (None, Some(opening)) => fence = Some(opening),
+                (Some((c, len)), Some((d, run))) if c == d && run >= len => fence = None,
+                _ => {}
             }
             out.push(line.to_string());
             open = false;
@@ -181,6 +190,14 @@ fn unwrap_paragraphs(text: &str) -> String {
         }
     }
     out.join("\n")
+}
+
+/// The character and length of the fence a line starts with: three or more
+/// backticks or tildes.
+fn fence_marker(trimmed: &str) -> Option<(char, usize)> {
+    let c = trimmed.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let run = trimmed.chars().take_while(|&d| d == c).count();
+    (run >= 3).then_some((c, run))
 }
 
 /// `- x`, `* x` and `1. x`, which is every list marker the doc comments use.
@@ -648,6 +665,48 @@ x = 1
 y = 2
 ```
 and then more prose."
+        );
+    }
+
+    /// Only `` ``` `` fences used to be recognised, so a `~~~` block had its
+    /// lines joined, and a line of backticks inside one ended it early.
+    #[test]
+    fn a_tilde_fence_keeps_its_lines_and_only_its_own_marker_closes_it() {
+        let text = "Like this:
+~~~toml
+a = 1
+```
+b = 2
+~~~
+then
+prose.";
+        assert_eq!(
+            unwrap_paragraphs(text),
+            "Like this:
+~~~toml
+a = 1
+```
+b = 2
+~~~
+then prose."
+        );
+    }
+
+    #[test]
+    fn a_shorter_run_does_not_close_a_longer_fence() {
+        let text = "````
+```
+inside
+````
+after
+this";
+        assert_eq!(
+            unwrap_paragraphs(text),
+            "````
+```
+inside
+````
+after this"
         );
     }
 
