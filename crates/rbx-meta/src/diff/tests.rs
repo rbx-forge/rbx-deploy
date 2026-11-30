@@ -788,6 +788,7 @@ fn locked(entries: &[(&str, Option<u64>)]) -> MediaLockfile {
     MediaLockfile {
         written_for: None,
         home_thumbnails: Vec::new(),
+        uploaded: Vec::new(),
         icon: None,
         thumbnails: entries
             .iter()
@@ -830,6 +831,7 @@ mod icon {
         let media_lock = MediaLockfile {
             written_for: None,
             home_thumbnails: Vec::new(),
+            uploaded: Vec::new(),
             icon: Some(MediaLock {
                 hash,
                 image_id: Some(1),
@@ -855,6 +857,7 @@ mod icon {
         let media_lock = MediaLockfile {
             written_for: None,
             home_thumbnails: Vec::new(),
+            uploaded: Vec::new(),
             icon: Some(MediaLock {
                 hash: stale,
                 image_id: Some(1),
@@ -876,6 +879,7 @@ mod icon {
         let media_lock = MediaLockfile {
             written_for: None,
             home_thumbnails: Vec::new(),
+            uploaded: Vec::new(),
             icon: Some(MediaLock {
                 hash: "whatever".into(),
                 image_id: Some(1),

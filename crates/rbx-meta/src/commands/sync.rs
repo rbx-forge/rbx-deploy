@@ -1,6 +1,7 @@
 use anyhow::{bail, Context, Result};
 use colored::Colorize;
 
+use crate::api::activation::{audience_names, audience_to_write};
 use crate::api::RbxClient;
 use crate::commands::pull::{read_remote, RemoteRead};
 use crate::config::{Access, Config, Game, MediaConfig, MediaSet};
@@ -166,7 +167,13 @@ async fn run_with(
             check_media_target(*universe_id, *place_id, &media, &lock_media).await?;
         }
 
-        let plan = build_plan(&game, &media, &seen, &lock_media, &config_dir)?;
+        let mut plan = build_plan(&game, &media, &seen, &lock_media, &config_dir)?;
+        plan.visibility_audience = plan
+            .visibility_change
+            .as_ref()
+            .zip(remote.audiences.as_deref())
+            .filter(|(target, audiences)| audience_to_write(target, audiences).is_some())
+            .map(|(_, audiences)| audiences.to_vec());
         print_plan(&plan, env);
 
         // Lockfile bookkeeping, before the "nothing to do" exit and outside the
@@ -247,10 +254,11 @@ async fn run_with(
     // sent. A cookie problem is the user's to fix either way, and finding out
     // after typing "yes" (or worse, after half the plan has landed) is the
     // failure this ordering exists to prevent.
-    let writes_with_cookie = pending.iter().any(|p| p.plan.needs_cookie());
-    if writes_with_cookie && cookie.is_none() {
+    let uses_cookie = pending.iter().any(|p| p.plan.uses_cookie());
+    if uses_cookie && cookie.is_none() {
         cookie = resolve_cookie();
     }
+    let writes_with_cookie = pending.iter().any(|p| p.plan.needs_cookie());
     if writes_with_cookie && cookie.is_none() {
         bail!(
             "Cannot apply legacy / cookie-only fields (server_fill / allow_copying / \
@@ -260,6 +268,27 @@ async fn run_with(
              engine_avatar_settings / paid_access / permissions) without a cookie. \
              Pass --cookie, set RBX_COOKIE, or sign in to Roblox Studio."
         );
+    }
+    // Going public on an audience without Everyone: with no cookie to write
+    // it, refused here, before the prompt and before any call. Private goes
+    // ahead: switching off is the safe half, and the switch names what is left.
+    if cookie.is_none() {
+        for p in &pending {
+            if let (Some(Access::Public), Some(audiences)) =
+                (&p.plan.visibility_change, &p.plan.visibility_audience)
+            {
+                bail!(
+                    "env {}: going public needs the audience changed, and it is {}: no \
+                     Everyone. The API key cannot change an audience, and there is no cookie, so \
+                     nothing was sent.\n  \
+                     Pass --cookie, set RBX_COOKIE or sign in to Roblox Studio, and `rbx` writes \
+                     it before switching with the key. Or set Audience to Everyone once in the \
+                     Creator Hub; after that the key alone is enough.",
+                    p.env,
+                    audience_names(audiences)
+                );
+            }
+        }
     }
 
     let clients: Vec<RbxClient> = pending
@@ -281,7 +310,7 @@ async fn run_with(
     // answer for free: the verdict is cached for the process, so this is one
     // round trip however many envs the run covers.
     for (p, client) in pending.iter().zip(&clients) {
-        if p.plan.needs_cookie() {
+        if p.plan.needs_cookie() || (client.has_cookie() && p.plan.uses_cookie()) {
             client.require_valid_session().await?;
         }
     }
@@ -497,7 +526,7 @@ async fn apply_plan(
         place_id,
     } = target;
 
-    if plan.needs_cookie() {
+    if plan.needs_cookie() || (client.has_cookie() && plan.uses_cookie()) {
         client.require_valid_session().await?;
     }
 
@@ -635,8 +664,44 @@ async fn apply_plan(
         lockfile.save(lockfile_path)?;
     }
 
-    // Icon.
-    if let IconPlan::Upload { bytes, hash, path } = &plan.icon {
+    // The experience's own media: the owner the images belong to, read once,
+    // after checking the env's place is the start place. Before any upload.
+    let own = client.media_target() == MediaSet::Own;
+    let owner = if own && plan.has_media_work() {
+        Some(client.own_media_owner().await?)
+    } else {
+        None
+    };
+
+    // The own icon: upload (or reuse an earlier upload), record it, then set.
+    if let (IconPlan::Upload { bytes, hash, path }, Some(owner)) = (&plan.icon, &owner) {
+        println!("\n{} icon: {}", "Uploading".cyan().bold(), path.display());
+        let image_id = upload_once(
+            client,
+            owner,
+            Upload {
+                bytes,
+                hash,
+                name: "Experience icon",
+            },
+            lockfile,
+            lockfile_path,
+            env,
+        )
+        .await?;
+        client.set_place_icon(image_id).await?;
+        let media = &mut lockfile.env_mut(env).media;
+        media.icon = Some(MediaLock {
+            hash: hash.clone(),
+            image_id: Some(image_id),
+        });
+        media.uploaded.retain(|m| m.hash != *hash);
+        lockfile.save(lockfile_path)?;
+        println!("  {} icon set (image_id: {image_id})", "✓".green());
+    }
+
+    // A translation's icon.
+    if let (IconPlan::Upload { bytes, hash, path }, None) = (&plan.icon, &owner) {
         println!("\n{} icon: {}", "Uploading".cyan().bold(), path.display());
         let resp = client.upload_icon(bytes.clone()).await?;
         lockfile.env_mut(env).media.icon = Some(MediaLock {
@@ -654,8 +719,16 @@ async fn apply_plan(
     }
 
     // The experience's own thumbnails: one list on the start place.
-    if !plan.thumbnails.is_empty() && client.media_target() == MediaSet::Own {
-        apply_own_thumbnails(client, &plan.thumbnails, lockfile, lockfile_path, env).await?;
+    if let (false, Some(owner)) = (plan.thumbnails.is_empty(), &owner) {
+        apply_own_thumbnails(
+            client,
+            owner,
+            &plan.thumbnails,
+            lockfile,
+            lockfile_path,
+            env,
+        )
+        .await?;
     }
 
     // A translation's thumbnails. Each delete/upload is persisted to the
@@ -723,45 +796,79 @@ async fn apply_plan(
     Ok(())
 }
 
-/// The experience's own thumbnails: upload what is new, then write the whole
-/// list to the start place's `previews` in one call.
+/// How many thumbnails the experience page takes. The spec gives no figure for
+/// `previews`; this is the limit `Config::validate_media_paths` already holds
+/// the declared list to.
+const MAX_THUMBNAILS: usize = 10;
+
+/// One image to upload for the experience's own media.
+struct Upload<'a> {
+    bytes: &'a [u8],
+    hash: &'a str,
+    name: &'a str,
+}
+
+/// Upload an image for the experience's own media, or reuse the one an
+/// earlier run uploaded and never attached, and record it in the lockfile's
+/// `uploaded` list straight away.
 ///
-/// Each upload is recorded in the lockfile as soon as it lands. Roblox cannot
-/// delete an uploaded image, so an interrupted run must not upload it again:
-/// the next run matches it by hash and puts it in the list.
+/// Roblox cannot delete an uploaded image. Recorded before the call that
+/// attaches it, a failure of that call costs nothing on the next run: the
+/// image is found here by hash and attached then.
+async fn upload_once(
+    client: &RbxClient,
+    owner: &crate::api::place_media::ImageCreator,
+    upload: Upload<'_>,
+    lockfile: &mut Lockfile,
+    lockfile_path: &std::path::Path,
+    env: &str,
+) -> Result<u64> {
+    let earlier = lockfile
+        .env_view(env)
+        .media
+        .uploaded
+        .iter()
+        .find(|m| m.hash == upload.hash)
+        .and_then(|m| m.image_id);
+    if let Some(image_id) = earlier {
+        println!("  Reusing image {image_id}, uploaded by an earlier run");
+        return Ok(image_id);
+    }
+    let image_id = client
+        .upload_image_asset(upload.bytes, owner, upload.name)
+        .await
+        .with_context(|| format!("uploading the {}", upload.name.to_lowercase()))?;
+    lockfile.env_mut(env).media.uploaded.push(MediaLock {
+        hash: upload.hash.to_string(),
+        image_id: Some(image_id),
+    });
+    lockfile.save(lockfile_path)?;
+    Ok(image_id)
+}
+
+/// The experience's own thumbnails: read the list Roblox holds, upload what
+/// is new, then write the whole list to the start place's `previews` in one
+/// call.
+///
+/// The read comes first, so that a key without `asset:read`, or a list that
+/// would not fit, stops the run before any image is uploaded: an upload
+/// cannot be undone.
 ///
 /// Thumbnails on Roblox that the lockfile never knew (set in the Creator Hub,
 /// or a video) are kept, after the declared ones. `previews` replaces the
 /// whole list, and `sync` does not take off what it did not put there.
 async fn apply_own_thumbnails(
     client: &RbxClient,
+    owner: &crate::api::place_media::ImageCreator,
     plan: &crate::diff::ThumbnailPlan,
     lockfile: &mut Lockfile,
     lockfile_path: &std::path::Path,
     env: &str,
 ) -> Result<()> {
     use crate::api::place_media::Preview;
+    use crate::diff::ThumbSlot;
 
     println!("\n{} thumbnails...", "Syncing".cyan().bold());
-    let mut new_image_ids: Vec<Option<u64>> = Vec::with_capacity(plan.uploads.len());
-    if !plan.uploads.is_empty() {
-        let creator = client.image_creator().await?;
-        for upload in &plan.uploads {
-            println!("  Uploading {}", upload.path.display());
-            let image_id = client
-                .upload_image_asset(&upload.bytes, &creator, "Experience thumbnail")
-                .await
-                .context("uploading a thumbnail")?;
-            lockfile.env_mut(env).media.thumbnails.push(MediaLock {
-                hash: upload.hash.clone(),
-                image_id: Some(image_id),
-            });
-            lockfile.save(lockfile_path)?;
-            new_image_ids.push(Some(image_id));
-        }
-    }
-
-    let want = desired_order(plan, &new_image_ids);
     let current = client.get_place_previews().await?;
     let known: std::collections::HashSet<u64> = lockfile
         .env_view(env)
@@ -771,6 +878,45 @@ async fn apply_own_thumbnails(
         .filter_map(|m| m.image_id)
         .chain(plan.deletes.iter().copied())
         .collect();
+    let foreign: Vec<Preview> = current
+        .iter()
+        .filter(|p| p.asset_id().is_none_or(|id| !known.contains(&id)))
+        .cloned()
+        .collect();
+    if plan.slots.len() + foreign.len() > MAX_THUMBNAILS {
+        let names: Vec<&str> = foreign.iter().map(|p| p.asset.as_str()).collect();
+        bail!(
+            "the experience page takes {MAX_THUMBNAILS} thumbnails, and this would make {}: \
+             the {} declared, plus {} on Roblox that the lockfile does not know ({}), which \
+             sync keeps. Nothing was uploaded. Remove those in the Creator Hub, or declare \
+             fewer.",
+            plan.slots.len() + foreign.len(),
+            plan.slots.len(),
+            foreign.len(),
+            names.join(", ")
+        );
+    }
+
+    let mut new_image_ids: Vec<Option<u64>> = Vec::with_capacity(plan.uploads.len());
+    for upload in &plan.uploads {
+        println!("  Uploading {}", upload.path.display());
+        let image_id = upload_once(
+            client,
+            owner,
+            Upload {
+                bytes: &upload.bytes,
+                hash: &upload.hash,
+                name: "Experience thumbnail",
+            },
+            lockfile,
+            lockfile_path,
+            env,
+        )
+        .await?;
+        new_image_ids.push(Some(image_id));
+    }
+
+    let want = desired_order(plan, &new_image_ids);
     // Declared ones first, keeping the alt text Roblox already holds for them.
     let mut list: Vec<Preview> = want
         .iter()
@@ -781,11 +927,6 @@ async fn apply_own_thumbnails(
                 .cloned()
                 .unwrap_or_else(|| Preview::image(*id))
         })
-        .collect();
-    let foreign: Vec<Preview> = current
-        .iter()
-        .filter(|p| p.asset_id().is_none_or(|id| !known.contains(&id)))
-        .cloned()
         .collect();
     if !foreign.is_empty() {
         println!(
@@ -802,11 +943,35 @@ async fn apply_own_thumbnails(
         client.set_place_previews(&list).await?;
     }
 
-    let order: std::collections::HashMap<u64, usize> =
-        want.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-    let thumbnails = &mut lockfile.env_mut(env).media.thumbnails;
-    thumbnails.retain(|m| m.image_id.is_some_and(|id| order.contains_key(&id)));
-    thumbnails.sort_by_key(|m| m.image_id.and_then(|id| order.get(&id)).copied());
+    // What the place now lists, in order, with the hash each image came from.
+    let mut entries: Vec<MediaLock> = Vec::with_capacity(plan.slots.len());
+    for (index, slot) in plan.slots.iter().enumerate() {
+        match slot {
+            ThumbSlot::Keep { hash, image_id } => entries.push(MediaLock {
+                hash: hash.clone(),
+                image_id: Some(*image_id),
+            }),
+            ThumbSlot::NewUpload { hash } => {
+                let id = plan
+                    .uploads
+                    .iter()
+                    .zip(&new_image_ids)
+                    .find(|(u, _)| u.slot_index == index)
+                    .and_then(|(_, id)| *id);
+                if id.is_some() {
+                    entries.push(MediaLock {
+                        hash: hash.clone(),
+                        image_id: id,
+                    });
+                }
+            }
+        }
+    }
+    let media = &mut lockfile.env_mut(env).media;
+    media
+        .uploaded
+        .retain(|m| !entries.iter().any(|e| e.hash == m.hash));
+    media.thumbnails = entries;
     lockfile.save(lockfile_path)?;
     println!("  {} thumbnails synced", "✓".green());
     Ok(())
@@ -1100,11 +1265,27 @@ fn print_plan(plan: &SyncPlan, env: &str) {
     }
 
     if let Some(v) = &plan.visibility_change {
-        let credential = match v {
-            Access::Limited(_) => "cookie",
-            Access::Public | Access::Private => "key",
+        let credential = match (v, &plan.visibility_audience) {
+            (Access::Limited(_), _) => "cookie",
+            (_, Some(_)) => "key, audience via cookie",
+            (_, None) => "key",
         };
         println!("\n  {} visibility ({credential}): → {}", "▸".cyan(), v);
+        if let Some(audiences) = &plan.visibility_audience {
+            let fix = match v {
+                Access::Public => "set Audience to Everyone once in the Creator Hub",
+                _ => "remove Playtesters under Audience in the Creator Hub",
+            };
+            println!(
+                "    {}",
+                format!(
+                    "the audience is {}, which the key cannot change; a cookie writes it, \
+                     or {fix}",
+                    audience_names(audiences)
+                )
+                .dimmed()
+            );
+        }
     }
 
     if let Some(b) = plan.beta_mode_change {
@@ -1299,6 +1480,7 @@ mod canned {
             universe_config: Default::default(),
             beta_mode: None,
             access: None,
+            audiences: None,
         }
     }
 
@@ -1835,6 +2017,25 @@ mod ordering_tests {
         assert!(needs(limited(&[Audience::Playtesters])));
     }
 
+    /// An audience the key cannot write makes the plan use a cookie when
+    /// there is one, without making it required: going private still runs
+    /// without one, and going public is refused by name instead.
+    #[test]
+    fn an_audience_the_key_cannot_write_uses_the_cookie_without_requiring_it() {
+        let plan = SyncPlan {
+            visibility_change: Some(Access::Public),
+            visibility_audience: Some(vec![1]),
+            ..SyncPlan::default()
+        };
+        assert!(plan.uses_cookie());
+        assert!(!plan.needs_cookie());
+        assert!(!SyncPlan {
+            visibility_change: Some(Access::Public),
+            ..SyncPlan::default()
+        }
+        .uses_cookie());
+    }
+
     /// The experience's own thumbnails: the new image is uploaded, then the
     /// whole list goes in one PATCH, in the declared order, the dropped one
     /// left out and one the lockfile never knew kept at the end. No cookie.
@@ -1848,7 +2049,10 @@ mod ordering_tests {
             .and(wiremock::matchers::path(format!(
                 "/cloud/v2/universes/{UNIVERSE}"
             )))
-            .respond_with(ok(json!({ "user": "users/5" })))
+            .respond_with(ok(json!({
+                "user": "users/5",
+                "rootPlace": format!("universes/{UNIVERSE}/places/{PLACE}")
+            })))
             .mount(&server)
             .await;
         Mock::given(wiremock::matchers::method("POST"))
@@ -1957,6 +2161,207 @@ mod ordering_tests {
             .map(|m| m.image_id)
             .collect();
         assert_eq!(ids, vec![Some(777), Some(10)]);
+    }
+
+    /// The owner, with this env's place as the start place unless `root`
+    /// says otherwise.
+    async fn own_media_universe(server: &MockServer, root: u64) {
+        Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path(format!(
+                "/cloud/v2/universes/{UNIVERSE}"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "group": "groups/42",
+                "rootPlace": format!("universes/{UNIVERSE}/places/{root}")
+            })))
+            .mount(server)
+            .await;
+    }
+
+    /// An upload that answers `id`, expected `times` times.
+    async fn image_upload(server: &MockServer, id: &str, times: u64) {
+        Mock::given(wiremock::matchers::method("POST"))
+            .and(wiremock::matchers::path("/assets/v1/assets"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "path": "operations/up", "done": true, "response": { "assetId": id }
+            })))
+            .expect(times)
+            .mount(server)
+            .await;
+    }
+
+    fn icon_plan() -> SyncPlan {
+        SyncPlan {
+            icon: IconPlan::Upload {
+                bytes: vec![1],
+                hash: "icon-hash".into(),
+                path: "icon.png".into(),
+            },
+            ..SyncPlan::default()
+        }
+    }
+
+    async fn apply_with_key(
+        server: &MockServer,
+        plan: &SyncPlan,
+        lockfile: &mut Lockfile,
+        dir: &tempfile::TempDir,
+    ) -> Result<()> {
+        let client = RbxClient::new(Some("test-key".into()), None, UNIVERSE, PLACE, false, None)
+            .with_base_url(server.uri());
+        apply_plan(
+            &client,
+            plan,
+            &Game::default(),
+            ApplyTarget {
+                env: "test",
+                universe_id: UNIVERSE,
+                place_id: PLACE,
+            },
+            lockfile,
+            &dir.path().join(LOCKFILE_NAME),
+        )
+        .await
+    }
+
+    /// The icon PATCH fails after the upload. The upload is in the lockfile,
+    /// so the next run sets it without uploading the image again: Roblox
+    /// cannot delete one.
+    #[tokio::test]
+    async fn an_icon_whose_set_failed_is_reused_not_uploaded_again() {
+        let server = MockServer::start().await;
+        own_media_universe(&server, PLACE).await;
+        image_upload(&server, "777", 1).await;
+        Mock::given(wiremock::matchers::method("PATCH"))
+            .and(wiremock::matchers::path(format!(
+                "/assets/v1/assets/{PLACE}"
+            )))
+            .respond_with(ResponseTemplate::new(500).set_body_json(json!({ "message": "boom" })))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        Mock::given(wiremock::matchers::method("PATCH"))
+            .and(wiremock::matchers::path(format!(
+                "/assets/v1/assets/{PLACE}"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "path": "operations/icon", "done": true, "response": {}
+            })))
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut lockfile = Lockfile::default();
+
+        apply_with_key(&server, &icon_plan(), &mut lockfile, &dir)
+            .await
+            .expect_err("the icon PATCH fails the first time");
+        let media = lockfile.env_view("test").media;
+        assert_eq!(media.icon, None, "the icon is not set");
+        assert_eq!(media.uploaded[0].image_id, Some(777), "the upload is kept");
+
+        apply_with_key(&server, &icon_plan(), &mut lockfile, &dir)
+            .await
+            .expect("the retry sets the image already uploaded");
+        let media = lockfile.env_view("test").media;
+        assert_eq!(media.icon.and_then(|m| m.image_id), Some(777));
+        assert!(media.uploaded.is_empty(), "attached, so no longer pending");
+        // `expect(1)` on the upload checks there was no second one.
+    }
+
+    /// Own media written to a place that is not the start place would never
+    /// show; refused before any upload.
+    #[tokio::test]
+    async fn own_media_on_another_place_is_refused_before_uploading() {
+        let server = MockServer::start().await;
+        own_media_universe(&server, 555).await;
+        image_upload(&server, "777", 0).await;
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        let error = apply_with_key(&server, &icon_plan(), &mut Lockfile::default(), &dir)
+            .await
+            .expect_err("not the start place");
+        assert!(error.to_string().contains("not the start place"), "{error}");
+    }
+
+    fn one_new_thumbnail() -> SyncPlan {
+        use crate::diff::{ThumbSlot, ThumbUpload, ThumbnailPlan};
+        SyncPlan {
+            thumbnails: ThumbnailPlan {
+                deletes: vec![],
+                uploads: vec![ThumbUpload {
+                    bytes: vec![1],
+                    hash: "new".into(),
+                    path: "new.png".into(),
+                    slot_index: 0,
+                }],
+                slots: vec![ThumbSlot::NewUpload { hash: "new".into() }],
+                needs_reorder: false,
+            },
+            ..SyncPlan::default()
+        }
+    }
+
+    /// The list is read before any upload, so a key without `asset:read`
+    /// stops the run before an image that cannot be deleted exists.
+    #[tokio::test]
+    async fn a_refused_thumbnail_read_stops_before_uploading() {
+        let server = MockServer::start().await;
+        own_media_universe(&server, PLACE).await;
+        image_upload(&server, "777", 0).await;
+        Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path(format!(
+                "/assets/v1/assets/{PLACE}"
+            )))
+            .respond_with(ResponseTemplate::new(403).set_body_json(json!({ "message": "no" })))
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        let error = apply_with_key(
+            &server,
+            &one_new_thumbnail(),
+            &mut Lockfile::default(),
+            &dir,
+        )
+        .await
+        .expect_err("the read is refused");
+        assert!(format!("{error:#}").contains("asset:read"), "{error:#}");
+    }
+
+    /// Unknown thumbnails are kept, so they count: ten of them plus one
+    /// declared would not fit, and nothing is uploaded.
+    #[tokio::test]
+    async fn a_list_that_would_not_fit_is_refused_before_uploading() {
+        let server = MockServer::start().await;
+        own_media_universe(&server, PLACE).await;
+        image_upload(&server, "777", 0).await;
+        let unknown: Vec<serde_json::Value> = (900..910)
+            .map(|id| json!({ "asset": format!("assets/{id}") }))
+            .collect();
+        Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path(format!(
+                "/assets/v1/assets/{PLACE}"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "previews": unknown })))
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        let error = apply_with_key(
+            &server,
+            &one_new_thumbnail(),
+            &mut Lockfile::default(),
+            &dir,
+        )
+        .await
+        .expect_err("eleven would not fit");
+        let text = error.to_string();
+        assert!(
+            text.contains("assets/900"),
+            "names the untracked ones: {text}"
+        );
+        assert!(text.contains("Nothing was uploaded"), "{text}");
     }
 
     /// The key switch goes through with no cookie at all, and never asks

@@ -94,8 +94,9 @@ async fn private_deactivates_with_the_key() {
         .unwrap();
 
     assert_eq!(
-        paths(&server).await[0],
-        format!("POST {}", switch_path("deactivate"))
+        paths(&server).await[1],
+        format!("POST {}", switch_path("deactivate")),
+        "after the state read that decides whether an audience needs writing"
     );
 }
 
@@ -199,8 +200,9 @@ async fn playtesters_left_in_the_audience_are_an_error_after_deactivating() {
     assert!(error.contains("cannot change an audience"), "{error}");
     assert!(error.contains("Creator Hub"), "{error}");
     assert!(error.contains("visibility = \"limited\""), "{error}");
+    assert!(error.contains("With a cookie"), "{error}");
     assert_eq!(
-        paths(&server).await[0],
+        paths(&server).await[1],
         format!("POST {}", switch_path("deactivate")),
         "the deactivate is sent: switching off is the half that matters"
     );
@@ -296,6 +298,7 @@ async fn an_audience_without_everyone_is_refused_before_activating() {
     assert!(error.contains("does not include Everyone"), "{error}");
     assert!(error.contains("Creator Hub"), "{error}");
     assert!(error.contains("nothing was sent"), "{error}");
+    assert!(error.contains("With a cookie"), "{error}");
     assert_eq!(
         paths(&server).await,
         vec![format!("GET {}", state_path())],
@@ -335,6 +338,7 @@ async fn a_read_back_without_everyone_names_the_audience() {
 async fn a_refused_deactivate_names_the_scope() {
     let server = MockServer::start().await;
     switch_answers(&server, "deactivate", 403).await;
+    state_reads(&server, true, &[4]).await;
 
     let error = client(&server)
         .set_universe_access(&Access::Private)
@@ -372,4 +376,193 @@ async fn limited_still_needs_the_cookie() {
 
     assert!(error.to_string().contains("cookie"), "{error}");
     assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+const CONFIG_PATH: &str = "/v2/universes/1234567890/configuration";
+
+/// A key and a cookie, the develop host (state and audience) and
+/// `apis.roblox.com` (switch) on one mock.
+fn client_with_cookie(server: &MockServer) -> RbxClient {
+    RbxClient::new(
+        Some("test-key".into()),
+        Some("a-cookie".into()),
+        UNIVERSE,
+        1,
+        false,
+        None,
+    )
+    .with_base_url(server.uri())
+    .with_legacy_base_url(server.uri())
+}
+
+/// The first state read answers `first`; every later one `then`.
+async fn state_then(server: &MockServer, first: (bool, &[u8]), then: (bool, &[u8])) {
+    Mock::given(method("GET"))
+        .and(path(state_path()))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "isActive": first.0, "audiences": first.1 })),
+        )
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(server)
+        .await;
+    state_reads(server, then.0, then.1).await;
+}
+
+async fn config_accepts(server: &MockServer) {
+    Mock::given(method("PATCH"))
+        .and(path(CONFIG_PATH))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(server)
+        .await;
+}
+
+async fn audiences_written(server: &MockServer) -> Vec<serde_json::Value> {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path() == CONFIG_PATH)
+        .map(|r| serde_json::from_slice::<serde_json::Value>(&r.body).unwrap()["audiences"].clone())
+        .collect()
+}
+
+/// A universe 0.20.1 made private (inactive, Editors only) going public with
+/// a cookie at hand: Everyone is written with the cookie first, as 0.20.1
+/// did, then the key switches it on.
+#[tokio::test]
+async fn with_a_cookie_going_public_writes_everyone_first() {
+    let server = MockServer::start().await;
+    switch_answers(&server, "activate", 200).await;
+    config_accepts(&server).await;
+    state_then(&server, (false, &[1]), (true, &[4])).await;
+
+    client_with_cookie(&server)
+        .set_universe_access(&Access::Public)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        paths(&server).await,
+        vec![
+            format!("GET {}", state_path()),
+            format!("PATCH {CONFIG_PATH}"),
+            format!("POST {}", switch_path("activate")),
+            format!("GET {}", state_path()),
+        ]
+    );
+    assert_eq!(audiences_written(&server).await, vec![json!([4])]);
+}
+
+/// Playtesters listed and going private, with a cookie: the key switches the
+/// universe off first, then the cookie writes Editors only.
+#[tokio::test]
+async fn with_a_cookie_going_private_removes_playtesters_after_the_switch() {
+    let server = MockServer::start().await;
+    switch_answers(&server, "deactivate", 200).await;
+    config_accepts(&server).await;
+    state_then(&server, (true, &[1, 2, 3]), (false, &[1])).await;
+
+    client_with_cookie(&server)
+        .set_universe_access(&Access::Private)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        paths(&server).await,
+        vec![
+            format!("GET {}", state_path()),
+            format!("POST {}", switch_path("deactivate")),
+            format!("PATCH {CONFIG_PATH}"),
+            format!("GET {}", state_path()),
+        ]
+    );
+    assert_eq!(audiences_written(&server).await, vec![json!([1])]);
+}
+
+/// A cookie is used only when the key cannot reach the target: an audience
+/// that already includes Everyone is switched with the key alone.
+#[tokio::test]
+async fn a_cookie_is_not_used_when_the_key_is_enough() {
+    let server = MockServer::start().await;
+    switch_answers(&server, "activate", 200).await;
+    config_accepts(&server).await;
+    state_then(&server, (false, &[4]), (true, &[4])).await;
+
+    client_with_cookie(&server)
+        .set_universe_access(&Access::Public)
+        .await
+        .unwrap();
+
+    assert!(audiences_written(&server).await.is_empty());
+}
+
+/// A 429 is Roblox asking to slow down, not a missing scope or questionnaire.
+#[tokio::test]
+async fn a_rate_limited_switch_is_not_called_a_refusal() {
+    let server = MockServer::start().await;
+    switch_answers(&server, "activate", 429).await;
+    state_reads(&server, false, &[4]).await;
+
+    let error = client(&server)
+        .set_universe_access(&Access::Public)
+        .await
+        .unwrap_err();
+    let chain = format!("{error:#}");
+
+    assert!(chain.contains("rate-limited"), "{chain}");
+    assert!(!chain.contains("legacy-universe:manage"), "{chain}");
+    assert!(!chain.contains("questionnaire"), "{chain}");
+}
+
+/// The switch was sent: one failed read-back is tried again within the
+/// attempts, not reported as the end of the run.
+#[tokio::test]
+async fn a_failed_read_back_is_tried_again() {
+    let server = MockServer::start().await;
+    switch_answers(&server, "deactivate", 200).await;
+    // The read before the switch, then one 503, then the state.
+    Mock::given(method("GET"))
+        .and(path(state_path()))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "isActive": true, "audiences": [4] })),
+        )
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(state_path()))
+        .respond_with(ResponseTemplate::new(503))
+        .up_to_n_times(1)
+        .with_priority(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(state_path()))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "isActive": false, "audiences": [4] })),
+        )
+        .with_priority(3)
+        .mount(&server)
+        .await;
+
+    client(&server)
+        .set_universe_access(&Access::Private)
+        .await
+        .unwrap();
+}
+
+#[test]
+fn the_audience_to_write_is_what_0_20_1_sent() {
+    use super::audience_to_write;
+    assert_eq!(audience_to_write(&Access::Public, &[1]), Some(vec![4]));
+    assert_eq!(audience_to_write(&Access::Public, &[1, 2]), Some(vec![4]));
+    assert_eq!(audience_to_write(&Access::Public, &[4]), None);
+    assert_eq!(audience_to_write(&Access::Private, &[1, 2]), Some(vec![1]));
+    assert_eq!(audience_to_write(&Access::Private, &[4]), None);
+    assert_eq!(audience_to_write(&Access::Private, &[1, 3]), None);
 }

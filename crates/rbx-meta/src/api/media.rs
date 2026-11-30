@@ -171,22 +171,17 @@ impl RbxClient {
             .unwrap_or_default())
     }
 
-    /// Upload (or replace) the icon of the set this client writes.
+    /// Upload (or replace) a translation's icon.
     ///
-    /// The experience's own icon is the start place's: the image is uploaded
-    /// as an asset of the experience's owner, then set as the place's icon.
+    /// The experience's own icon is two steps that `sync` records between,
+    /// an upload and `RbxClient::set_place_icon`, so that a failure between
+    /// them does not cost a second, undeletable upload.
     pub async fn upload_icon(&self, png_bytes: Vec<u8>) -> Result<IconUploadResponse> {
         let Some(code) = &self.language_code else {
-            let creator = self.image_creator().await?;
-            let image_id = self
-                .upload_image_asset(&png_bytes, &creator, "Experience icon")
-                .await
-                .context("uploading the experience's icon")?;
-            self.set_place_icon(image_id).await?;
-            return Ok(IconUploadResponse {
-                image_id: Some(image_id),
-                language_code: None,
-            });
+            bail!(
+                "the experience's own icon is an image upload, then `set_place_icon`; `sync` \
+                 records the upload between the two"
+            );
         };
         let api_key = self.api_key_header()?.to_string();
         let url = self.api_url(&format!(
@@ -602,7 +597,7 @@ mod own_media_tests {
 
     use crate::api::RbxClient;
     use serde_json::json;
-    use wiremock::matchers::{body_string_contains, header, method, path, query_param};
+    use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     const UNIVERSE: u64 = 66778899001;
@@ -636,73 +631,26 @@ mod own_media_tests {
         .with_media_hosts(h.games.uri(), h.intl.uri())
     }
 
-    /// The own icon is the start place's: the owner is read from the
-    /// universe, the image uploaded as that owner's asset, and the place
-    /// pointed at it. With the key, and no cookie anywhere.
-    #[tokio::test]
-    async fn the_own_icon_is_uploaded_and_set_with_the_key() {
-        let h = hosts().await;
-        Mock::given(method("GET"))
-            .and(path(format!("/cloud/v2/universes/{UNIVERSE}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "group": "groups/42" })))
-            .mount(&h.api)
-            .await;
-        Mock::given(method("POST"))
-            .and(path("/assets/v1/assets"))
-            .and(header("x-api-key", "test-key"))
-            .and(body_string_contains("\"groupId\":\"42\""))
-            .and(body_string_contains("name=\"fileContent\""))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "path": "operations/up", "done": true,
-                "response": { "assetId": "777", "moderationResult": { "moderationState": "Reviewing" } }
-            })))
-            .expect(1)
-            .mount(&h.api)
-            .await;
-        Mock::given(method("PATCH"))
-            .and(path(format!("/assets/v1/assets/{PLACE}")))
-            .and(query_param("updateMask", "icon"))
-            .and(body_string_contains("\"icon\":\"assets/777\""))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "path": "operations/icon", "done": false
-            })))
-            .expect(1)
-            .mount(&h.api)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/assets/v1/operations/icon"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "path": "operations/icon", "done": true, "response": {}
-            })))
-            .expect(1)
-            .mount(&h.api)
-            .await;
-
-        let uploaded = client(&h, Some("test-key"), None)
-            .upload_icon(vec![1, 2, 3])
-            .await
-            .unwrap();
-        assert_eq!(uploaded.image_id, Some(777));
-    }
-
     /// Without a key the own set cannot be written, and nothing is sent.
     #[tokio::test]
     async fn the_own_set_needs_the_key() {
         let h = hosts().await;
         let err = client(&h, None, None)
-            .upload_icon(vec![1])
+            .set_place_icon(777)
             .await
             .unwrap_err();
         assert!(format!("{err:#}").contains("api-key"), "{err:#}");
         assert!(h.api.received_requests().await.unwrap().is_empty());
     }
 
-    /// The translation routes are not a back door to the own set: it is one
-    /// list on the place, written whole.
+    /// The translation routes are not a back door to the own set. Its
+    /// thumbnails are one list on the place, written whole, and its icon an
+    /// upload and a PATCH that `sync` records between.
     #[tokio::test]
     async fn the_per_image_calls_refuse_the_own_set() {
         let h = hosts().await;
         let c = client(&h, Some("test-key"), None);
+        assert!(c.upload_icon(vec![1]).await.is_err());
         assert!(c.upload_thumbnail(vec![1]).await.is_err());
         assert!(c.delete_thumbnail(1).await.is_err());
         assert!(c.reorder_thumbnails(&[1]).await.is_err());

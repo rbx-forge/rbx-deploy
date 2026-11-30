@@ -15,6 +15,7 @@ fn read(universe: serde_json::Value, place: serde_json::Value) -> RemoteRead {
         universe_config: Default::default(),
         beta_mode: None,
         access: None,
+        audiences: None,
     }
 }
 

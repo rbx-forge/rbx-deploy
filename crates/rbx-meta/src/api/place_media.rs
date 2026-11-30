@@ -91,12 +91,37 @@ struct PlacePreviews {
 }
 
 impl RbxClient {
-    /// The experience's owner, read from the universe.
-    pub async fn image_creator(&self) -> Result<ImageCreator> {
+    /// The experience's owner, who the uploaded images belong to, after
+    /// checking that this client's place is the start place.
+    ///
+    /// The experience's own icon and thumbnails are the start place's. Written
+    /// to another place, they land on that place's asset and the experience
+    /// page never shows them, so this refuses before anything is uploaded.
+    pub async fn own_media_owner(&self) -> Result<ImageCreator> {
         let universe = self
             .get_universe()
             .await
             .context("reading the experience's owner, who the uploaded images belong to")?;
+        let root = universe
+            .root_place
+            .as_deref()
+            .and_then(|p| p.rsplit('/').next())
+            .and_then(|id| id.parse::<u64>().ok());
+        match root {
+            Some(root) if root != self.place_id => bail!(
+                "place {} is not the start place of universe {} (that is {root}). The \
+                 experience's icon and thumbnails are the start place's: set the env's \
+                 place_id to {root}, or nothing written there shows on the experience page.",
+                self.place_id,
+                self.universe_id
+            ),
+            Some(_) => {}
+            None => bail!(
+                "universe {} did not name its start place, so the icon and thumbnails cannot be \
+                 checked to go to it; nothing was uploaded",
+                self.universe_id
+            ),
+        }
         if let Some(id) = universe
             .group
             .as_deref()

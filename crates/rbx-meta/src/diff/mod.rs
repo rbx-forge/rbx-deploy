@@ -28,6 +28,11 @@ pub struct SyncPlan {
     pub icon: IconPlan,
     pub thumbnails: ThumbnailPlan,
     pub home_thumbnails: HomeThumbnailPlan,
+    /// The audience list Roblox holds, when `visibility_change` is public or
+    /// private and the key alone cannot reach it: that audience is written
+    /// with the cookie, if there is one. Set by `sync`, which read it; see
+    /// `crate::api::activation::audience_to_write`.
+    pub visibility_audience: Option<Vec<u8>>,
 }
 
 impl SyncPlan {
@@ -60,6 +65,12 @@ impl SyncPlan {
             || self.universe_legacy_patch.is_some()
             || matches!(self.visibility_change, Some(Access::Limited(_)))
             || self.beta_mode_change.is_some()
+    }
+
+    /// Whether applying this plan uses the cookie when there is one: what it
+    /// needs, plus an audience the key cannot write for public or private.
+    pub fn uses_cookie(&self) -> bool {
+        self.needs_cookie() || self.visibility_audience.is_some()
     }
 
     /// Whether the icon or any thumbnail is written.
@@ -208,6 +219,7 @@ pub fn build_plan(
         icon: build_icon_plan(media, media_lock, config_dir)?,
         thumbnails: build_thumbnail_plan(media, media_lock, config_dir)?,
         home_thumbnails: build_home_thumbnail_plan(media, media_lock, config_dir)?,
+        visibility_audience: None,
     })
 }
 
