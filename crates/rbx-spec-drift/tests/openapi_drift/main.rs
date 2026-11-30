@@ -155,28 +155,6 @@ const KNOWN_UNDOCUMENTED: &[(&str, &str, &str)] = &[
         "/experience-releases/v1beta1/experience_releases_api/release_status/{}",
         "v1beta1 release-status API behind the creator dashboard; undocumented",
     ),
-    (
-        "https://publish.roblox.com",
-        "/v1/games/{}/icon",
-        "the experience's own icon upload, the Creator Hub's route, used by `rbx meta sync` \
-         when `language_code` is unset. The documented icon endpoints are localization ones, \
-         and Roblox refuses the source language there. Probed on 2026-10-09: 403 \"XSRF token \
-         invalid\" anonymously, where a bogus path gives 404; then used for real the same day, \
-         and the public icon service served the uploaded image.",
-    ),
-    (
-        "https://develop.roblox.com",
-        "/v1/universes/{}/thumbnails/order",
-        "orders the experience's own thumbnails, the Creator Hub's route, used by `rbx meta \
-         sync` beside the documented upload. Never in the document. Probed on 2026-10-09: 403 \
-         \"XSRF token invalid\" anonymously, where a bogus path gives 404.",
-    ),
-    (
-        "https://develop.roblox.com",
-        "/v1/universes/{}/thumbnails/{}",
-        "deletes one of the experience's own thumbnails, the sibling of the order route above \
-         and undocumented the same way. Probed on 2026-10-09 with the same result.",
-    ),
     // ── Documented once, then dropped by Roblox ───────────────────────────
     //
     // A different case from everything above: these paths were in the
@@ -255,6 +233,39 @@ const CALLED_THROUGH_A_HELPER: &[(&str, &str, &str)] = &[];
 /// in areas this tool has no business in (trading, private messages, avatar
 /// customisation, localization tables) contribute nothing and need no entry.
 const NOT_CALLED_ON_PURPOSE: &[(&str, &str, &str)] = &[
+    (
+        "https://apis.roblox.com",
+        "/assets/v1/assets/{assetId}:archive",
+        "Archives an asset. `rbx meta` uploads images for the experience's icon and \
+         thumbnails and never removes one: a thumbnail taken off the list stays in the \
+         owner's inventory, as it does from the Creator Hub.",
+    ),
+    (
+        "https://apis.roblox.com",
+        "/assets/v1/assets/{assetId}:restore",
+        "Restores an archived asset. Same reason as `:archive`: nothing here archives.",
+    ),
+    (
+        "https://apis.roblox.com",
+        "/assets/v1/assets/{assetId}:multipartUpload",
+        "Chunked upload of a new asset version. The images `rbx meta` uploads are a few \
+         hundred kilobytes and go in one request; a place goes through `rbx place`.",
+    ),
+    (
+        "https://apis.roblox.com",
+        "/assets/v1/operations/{operationId}:multipartUpload",
+        "Part of the chunked upload above, which nothing here uses.",
+    ),
+    (
+        "https://apis.roblox.com",
+        "/assets/v1/operations/{operationId}:multipartUploadChunkComplete",
+        "Part of the chunked upload above, which nothing here uses.",
+    ),
+    (
+        "https://apis.roblox.com",
+        "/assets/v1/operations/{operationId}:multipartUploadComplete",
+        "Part of the chunked upload above, which nothing here uses.",
+    ),
     (
         "https://apis.roblox.com",
         "/assets/v1/assets/{assetId}/versions/{versionNumber}",

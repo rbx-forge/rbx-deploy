@@ -106,6 +106,7 @@ Reading the universe and the place needs no scope: Roblox's specification names 
 | --- | --- |
 | Universe | `universe:write` to write; reading needs none |
 | Place | `universe.place:write` to write; reading needs none |
+| Icon and thumbnails (own media) | `asset:read`, `asset:write` on the experience |
 | Home Page thumbnails | `universe.thumbnail:read`, `universe.thumbnail:write` |
 | `visibility = "public"` or `"private"` | `legacy-universe:manage`. It has no universe target: the key can switch every universe its owner has |
 | Translated media | not established; if an upload is refused, this is the scope to look for. Reading media needs none |

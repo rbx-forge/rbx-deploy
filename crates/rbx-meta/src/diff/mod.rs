@@ -28,10 +28,6 @@ pub struct SyncPlan {
     pub icon: IconPlan,
     pub thumbnails: ThumbnailPlan,
     pub home_thumbnails: HomeThumbnailPlan,
-    /// The icon or thumbnails are written to the experience's own media,
-    /// which only the Creator Hub's cookie routes can do. Set by `sync`, which
-    /// knows the target set; `build_plan` only sees what changed.
-    pub media_needs_cookie: bool,
 }
 
 impl SyncPlan {
@@ -50,9 +46,10 @@ impl SyncPlan {
     /// Whether applying this plan sends anything the cookie authenticates.
     ///
     /// The cookie-only pieces of a sync: the two legacy patches, a `limited`
-    /// audience, beta mode, and media written to the experience's own set.
-    /// Everything else goes out with the API key, `public` and `private`
-    /// included (see `crate::api::activation`).
+    /// audience, and beta mode. Everything else goes out with the API key,
+    /// `public` and `private` (see `crate::api::activation`) and the
+    /// experience's own icon and thumbnails (see `crate::api::place_media`)
+    /// included.
     ///
     /// A method rather than the expression it replaced in `sync::run`, because
     /// it is now asked twice (once to refuse early, once inside `apply_plan`
@@ -63,7 +60,6 @@ impl SyncPlan {
             || self.universe_legacy_patch.is_some()
             || matches!(self.visibility_change, Some(Access::Limited(_)))
             || self.beta_mode_change.is_some()
-            || self.media_needs_cookie
     }
 
     /// Whether the icon or any thumbnail is written.
@@ -212,7 +208,6 @@ pub fn build_plan(
         icon: build_icon_plan(media, media_lock, config_dir)?,
         thumbnails: build_thumbnail_plan(media, media_lock, config_dir)?,
         home_thumbnails: build_home_thumbnail_plan(media, media_lock, config_dir)?,
-        media_needs_cookie: false,
     })
 }
 

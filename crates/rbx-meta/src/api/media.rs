@@ -1,12 +1,11 @@
 //! The icon and thumbnails, in either of the two sets an experience has.
 //!
 //! **Its own media** (`language_code` unset) is what the Creator Hub's
-//! thumbnails page shows. Roblox's OpenAPI document has no endpoint that writes
-//! it, so this goes where the Creator Hub goes: `publish.roblox.com` to upload,
-//! `develop.roblox.com` to order and delete, cookie and CSRF on all three, and
-//! `games.roblox.com` to list, anonymously. Probed on 2026-10-09: each of the
-//! three write routes answers 403 "XSRF token invalid" to an anonymous call
-//! where a bogus path on the same host answers 404.
+//! thumbnails page shows: the start place's `icon` and `previews`, written
+//! through the Assets API with the API key (see `super::place_media`), and
+//! listed anonymously from `games.roblox.com`. It used to go where the
+//! Creator Hub goes, `publish.roblox.com` and `develop.roblox.com` with the
+//! cookie, until Roblox documented the key route in November 2026.
 //!
 //! **A translation** (`language_code` set) goes through the documented
 //! localization API with the API key. Roblox refuses the source language
@@ -31,9 +30,14 @@ struct OwnMediaList {
     data: Vec<OwnMediaItem>,
 }
 
+/// `imageId`, not `id`: measured on 2026-11-30, `id` is the media item's own
+/// number and `imageId` the image asset, which is what the lockfile records
+/// and the place's `previews` name. A video has no `imageId`.
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct OwnMediaItem {
-    id: u64,
+    #[serde(default)]
+    image_id: Option<u64>,
 }
 
 /// `GET gameinternationalization.roblox.com/v1/game-thumbnails/games/{id}/images`.
@@ -91,6 +95,11 @@ struct ThumbnailEntry {
     image_url: Option<String>,
 }
 
+/// Said by the translation-only calls when asked about the experience's own
+/// set, which `sync` writes as one list instead.
+const OWN_THUMBNAILS_ARE_A_LIST: &str = "the experience's own thumbnails are the start place's \
+     `previews`, written as one list with `set_place_previews`, not one image at a time";
+
 /// Pair of (target_id, image_url) returned by the public thumbnails service.
 pub struct RemoteMedia {
     pub target_id: u64,
@@ -126,7 +135,11 @@ impl RbxClient {
                     })
                     .await
                     .context("listing the experience's own thumbnails")?;
-                Ok(parsed.data.into_iter().map(|item| item.id).collect())
+                Ok(parsed
+                    .data
+                    .into_iter()
+                    .filter_map(|item| item.image_id)
+                    .collect())
             }
             Some(code) => Ok(self
                 .translated_thumbnails(code)
@@ -158,42 +171,22 @@ impl RbxClient {
             .unwrap_or_default())
     }
 
-    /// A cookie-and-CSRF multipart upload of one PNG, as the Creator Hub
-    /// sends it: the part is `request.files` on both publish routes. The form
-    /// is rebuilt per attempt because a CSRF retry resends the request, and a
-    /// multipart body is consumed by the first send.
-    async fn publish_png(&self, url: &str, file_name: &str, png: &[u8]) -> Result<String> {
-        let cookie = self.cookie_header()?;
-        let build = || {
-            let part = multipart::Part::bytes(png.to_vec())
-                .file_name(file_name.to_string())
-                .mime_str("image/png")
-                .expect("image/png is a valid mime type");
-            self.client
-                .post(url)
-                .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
-                .multipart(multipart::Form::new().part("request.files", part))
-        };
-        let response = self.send_response_with_csrf(build).await?;
-        Ok(response.text().await.unwrap_or_default())
-    }
-
     /// Upload (or replace) the icon of the set this client writes.
+    ///
+    /// The experience's own icon is the start place's: the image is uploaded
+    /// as an asset of the experience's owner, then set as the place's icon.
     pub async fn upload_icon(&self, png_bytes: Vec<u8>) -> Result<IconUploadResponse> {
         let Some(code) = &self.language_code else {
-            let publish = &self.publish;
-            let url = publish.join(&format!("/v1/games/{}/icon", self.universe_id));
-            let body = self
-                .publish_png(&url, "icon.png", &png_bytes)
+            let creator = self.image_creator().await?;
+            let image_id = self
+                .upload_image_asset(&png_bytes, &creator, "Experience icon")
                 .await
                 .context("uploading the experience's icon")?;
-            // The id is a courtesy for the lockfile here: an icon is replaced,
-            // never deleted or ordered by id, so a reply without one is not
-            // the problem it is for a thumbnail.
-            return Ok(serde_json::from_str(&body).unwrap_or(IconUploadResponse {
-                image_id: None,
+            self.set_place_icon(image_id).await?;
+            return Ok(IconUploadResponse {
+                image_id: Some(image_id),
                 language_code: None,
-            }));
+            });
         };
         let api_key = self.api_key_header()?.to_string();
         let url = self.api_url(&format!(
@@ -229,22 +222,16 @@ impl RbxClient {
         Ok(parsed)
     }
 
-    /// Upload a thumbnail. Roblox appends to the universe's thumbnail list.
+    /// Upload a thumbnail to a translation. Roblox appends to that language's
+    /// list. The experience's own thumbnails are one list on the start place,
+    /// written whole: see `RbxClient::set_place_previews`.
     ///
     /// Returns the new image's id, and fails when there is none to return. An
     /// upload the lockfile cannot record is not a success: the next sync would
     /// not recognise the image, upload it again, and Roblox would keep both.
     pub async fn upload_thumbnail(&self, png_bytes: Vec<u8>) -> Result<u64> {
         let body = match &self.language_code {
-            // `{"targetId": <id>}` comes back here, `mediaAssetId` on the
-            // translation route; `ThumbnailUploadResponse` reads either.
-            None => {
-                let publish = &self.publish;
-                let url = publish.join(&format!("/v1/games/{}/thumbnail/image", self.universe_id));
-                self.publish_png(&url, "thumbnail.png", &png_bytes)
-                    .await
-                    .context("uploading a thumbnail")?
-            }
+            None => bail!(OWN_THUMBNAILS_ARE_A_LIST),
             Some(code) => {
                 let api_key = self.api_key_header()?.to_string();
                 let url = self.api_url(&format!(
@@ -294,23 +281,10 @@ impl RbxClient {
         }
     }
 
-    /// Delete a thumbnail of the set this client writes, by its id.
+    /// Delete a thumbnail of a translation, by its id.
     pub async fn delete_thumbnail(&self, image_id: u64) -> Result<()> {
         let Some(code) = &self.language_code else {
-            let cookie = self.cookie_header()?;
-            let url = self.legacy_url(&format!(
-                "/v1/universes/{}/thumbnails/{image_id}",
-                self.universe_id
-            ));
-            let build = || {
-                self.client
-                    .delete(&url)
-                    .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
-            };
-            return self
-                .send_with_csrf(build)
-                .await
-                .context("deleting a thumbnail");
+            bail!(OWN_THUMBNAILS_ARE_A_LIST);
         };
         let api_key = self.api_key_header()?.to_string();
         let url = self.api_url(&format!(
@@ -444,25 +418,11 @@ impl RbxClient {
         Ok(bytes.to_vec())
     }
 
-    /// Reorder thumbnails. `image_ids` is the desired final order.
+    /// Reorder a translation's thumbnails. `image_ids` is the desired final
+    /// order.
     pub async fn reorder_thumbnails(&self, image_ids: &[u64]) -> Result<()> {
         let Some(code) = &self.language_code else {
-            let cookie = self.cookie_header()?;
-            let url = self.legacy_url(&format!(
-                "/v1/universes/{}/thumbnails/order",
-                self.universe_id
-            ));
-            let body = serde_json::json!({ "thumbnailIds": image_ids });
-            let build = || {
-                self.client
-                    .post(&url)
-                    .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
-                    .json(&body)
-            };
-            return self
-                .send_with_csrf(build)
-                .await
-                .context("reordering thumbnails");
+            bail!(OWN_THUMBNAILS_ARE_A_LIST);
         };
         let api_key = self.api_key_header()?.to_string();
         let url = self.api_url(&format!(
@@ -644,134 +604,111 @@ mod own_media_tests {
 
     use crate::api::RbxClient;
     use serde_json::json;
-    use wiremock::matchers::{body_json, body_string_contains, header, method, path};
+    use wiremock::matchers::{body_string_contains, header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     const UNIVERSE: u64 = 66778899001;
 
     struct Hosts {
-        legacy: MockServer,
-        publish: MockServer,
+        api: MockServer,
         games: MockServer,
         intl: MockServer,
     }
 
     async fn hosts() -> Hosts {
         Hosts {
-            legacy: MockServer::start().await,
-            publish: MockServer::start().await,
+            api: MockServer::start().await,
             games: MockServer::start().await,
             intl: MockServer::start().await,
         }
     }
 
-    fn client(h: &Hosts, cookie: Option<&str>, language: Option<&str>) -> RbxClient {
+    const PLACE: u64 = 1234567890;
+
+    fn client(h: &Hosts, key: Option<&str>, language: Option<&str>) -> RbxClient {
         RbxClient::new(
-            Some("test-key".into()),
-            cookie.map(Into::into),
+            key.map(Into::into),
+            None,
             UNIVERSE,
-            1,
+            PLACE,
             false,
             language.map(Into::into),
         )
-        .with_legacy_base_url(h.legacy.uri())
-        .with_media_hosts(h.publish.uri(), h.games.uri(), h.intl.uri())
+        .with_base_url(h.api.uri())
+        .with_media_hosts(h.games.uri(), h.intl.uri())
     }
 
-    /// The upload the Creator Hub makes: publish, cookie, `request.files`,
-    /// and the id back as `targetId`.
+    /// The own icon is the start place's: the owner is read from the
+    /// universe, the image uploaded as that owner's asset, and the place
+    /// pointed at it. With the key, and no cookie anywhere.
     #[tokio::test]
-    async fn an_own_thumbnail_goes_to_publish_with_the_cookie() {
+    async fn the_own_icon_is_uploaded_and_set_with_the_key() {
         let h = hosts().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/cloud/v2/universes/{UNIVERSE}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "group": "groups/42" })))
+            .mount(&h.api)
+            .await;
         Mock::given(method("POST"))
-            .and(path(format!("/v1/games/{UNIVERSE}/thumbnail/image")))
-            .and(header("cookie", ".ROBLOSECURITY=session"))
-            .and(body_string_contains("name=\"request.files\""))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "targetId": 555 })))
+            .and(path("/assets/v1/assets"))
+            .and(header("x-api-key", "test-key"))
+            .and(body_string_contains("\"groupId\":\"42\""))
+            .and(body_string_contains("name=\"fileContent\""))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "path": "operations/up", "done": true,
+                "response": { "assetId": "777", "moderationResult": { "moderationState": "Reviewing" } }
+            })))
             .expect(1)
-            .mount(&h.publish)
+            .mount(&h.api)
+            .await;
+        Mock::given(method("PATCH"))
+            .and(path(format!("/assets/v1/assets/{PLACE}")))
+            .and(query_param("updateMask", "icon"))
+            .and(body_string_contains("\"icon\":\"assets/777\""))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "path": "operations/icon", "done": false
+            })))
+            .expect(1)
+            .mount(&h.api)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/assets/v1/operations/icon"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "path": "operations/icon", "done": true, "response": {}
+            })))
+            .expect(1)
+            .mount(&h.api)
             .await;
 
-        let id = client(&h, Some("session"), None)
-            .upload_thumbnail(vec![1, 2, 3])
+        let uploaded = client(&h, Some("test-key"), None)
+            .upload_icon(vec![1, 2, 3])
             .await
             .unwrap();
-        assert_eq!(id, 555);
+        assert_eq!(uploaded.image_id, Some(777));
     }
 
+    /// Without a key the own set cannot be written, and nothing is sent.
     #[tokio::test]
-    async fn own_thumbnails_are_deleted_and_ordered_on_develop() {
+    async fn the_own_set_needs_the_key() {
         let h = hosts().await;
-        Mock::given(method("DELETE"))
-            .and(path(format!("/v1/universes/{UNIVERSE}/thumbnails/555")))
-            .and(header("cookie", ".ROBLOSECURITY=session"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
-            .expect(1)
-            .mount(&h.legacy)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!("/v1/universes/{UNIVERSE}/thumbnails/order")))
-            .and(body_json(json!({ "thumbnailIds": [2, 1] })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
-            .expect(1)
-            .mount(&h.legacy)
-            .await;
-
-        let c = client(&h, Some("session"), None);
-        c.delete_thumbnail(555).await.unwrap();
-        c.reorder_thumbnails(&[2, 1]).await.unwrap();
-    }
-
-    /// Roblox may rotate the cookie on any answer. The next request of the
-    /// run sends the new value, not the one the client was built with.
-    #[tokio::test]
-    async fn a_rotated_cookie_is_sent_by_the_next_request() {
-        let h = hosts().await;
-        Mock::given(method("DELETE"))
-            .and(path(format!("/v1/universes/{UNIVERSE}/thumbnails/555")))
-            .and(header("cookie", ".ROBLOSECURITY=before-rotation"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_json(json!({}))
-                    .append_header(
-                        "set-cookie",
-                        ".ROBLOSECURITY=after-rotation; path=/; HttpOnly",
-                    ),
-            )
-            .expect(1)
-            .mount(&h.legacy)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!("/v1/universes/{UNIVERSE}/thumbnails/order")))
-            .and(header("cookie", ".ROBLOSECURITY=after-rotation"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
-            .expect(1)
-            .mount(&h.legacy)
-            .await;
-
-        // What cookie resolution does for a run; no other test here holds one.
-        rbx_core::cookie::hold("before-rotation", rbx_core::cookie::CookieSource::Explicit);
-        let c = client(&h, Some("before-rotation"), None);
-        c.delete_thumbnail(555).await.unwrap();
-        c.reorder_thumbnails(&[2, 1]).await.unwrap();
-    }
-
-    /// Without a session the own set cannot be written at all, and the error
-    /// says how to supply one rather than failing at Roblox.
-    #[tokio::test]
-    async fn the_own_set_needs_a_cookie() {
-        let h = hosts().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(200))
-            .expect(0)
-            .mount(&h.publish)
-            .await;
-
         let err = client(&h, None, None)
-            .upload_thumbnail(vec![1])
+            .upload_icon(vec![1])
             .await
             .unwrap_err();
-        assert!(format!("{err:#}").contains("ROBLOSECURITY"), "{err:#}");
+        assert!(format!("{err:#}").contains("api-key"), "{err:#}");
+        assert!(h.api.received_requests().await.unwrap().is_empty());
+    }
+
+    /// The translation routes are not a back door to the own set: it is one
+    /// list on the place, written whole.
+    #[tokio::test]
+    async fn the_per_image_calls_refuse_the_own_set() {
+        let h = hosts().await;
+        let c = client(&h, Some("test-key"), None);
+        assert!(c.upload_thumbnail(vec![1]).await.is_err());
+        assert!(c.delete_thumbnail(1).await.is_err());
+        assert!(c.reorder_thumbnails(&[1]).await.is_err());
+        assert!(h.api.received_requests().await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -780,8 +717,13 @@ mod own_media_tests {
         Mock::given(method("GET"))
             .and(path(format!("/v1/games/{UNIVERSE}/media")))
             .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_json(json!({ "data": [{ "id": 1 }, { "id": 2 }] })),
+                // `id` is the media item; `imageId` the image asset, and a
+                // video has none.
+                ResponseTemplate::new(200).set_body_json(json!({ "data": [
+                    { "id": 91, "imageId": 1 },
+                    { "id": 92, "imageId": 2 },
+                    { "id": 93, "imageId": null, "assetType": "YouTubeVideo" }
+                ]})),
             )
             .mount(&h.games)
             .await;

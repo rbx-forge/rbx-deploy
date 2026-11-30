@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use colored::Colorize;
 
 use crate::api::RbxClient;
@@ -166,8 +166,7 @@ async fn run_with(
             check_media_target(*universe_id, *place_id, &media, &lock_media).await?;
         }
 
-        let mut plan = build_plan(&game, &media, &seen, &lock_media, &config_dir)?;
-        plan.media_needs_cookie = target == MediaSet::Own && plan.has_media_work();
+        let plan = build_plan(&game, &media, &seen, &lock_media, &config_dir)?;
         print_plan(&plan, env);
 
         // Lockfile bookkeeping, before the "nothing to do" exit and outside the
@@ -654,9 +653,15 @@ async fn apply_plan(
         );
     }
 
-    // Thumbnails. Each delete/upload is persisted to the lockfile right after
-    // its API call so a crash mid-loop leaves remote and lockfile in sync.
-    if !plan.thumbnails.is_empty() {
+    // The experience's own thumbnails: one list on the start place.
+    if !plan.thumbnails.is_empty() && client.media_target() == MediaSet::Own {
+        apply_own_thumbnails(client, &plan.thumbnails, lockfile, lockfile_path, env).await?;
+    }
+
+    // A translation's thumbnails. Each delete/upload is persisted to the
+    // lockfile right after its API call so a crash mid-loop leaves remote and
+    // lockfile in sync.
+    if !plan.thumbnails.is_empty() && client.media_target() != MediaSet::Own {
         println!("\n{} thumbnails...", "Syncing".cyan().bold());
 
         for image_id in &plan.thumbnails.deletes {
@@ -715,6 +720,95 @@ async fn apply_plan(
     }
 
     println!("\n{}", "Sync complete.".green().bold());
+    Ok(())
+}
+
+/// The experience's own thumbnails: upload what is new, then write the whole
+/// list to the start place's `previews` in one call.
+///
+/// Each upload is recorded in the lockfile as soon as it lands. Roblox cannot
+/// delete an uploaded image, so an interrupted run must not upload it again:
+/// the next run matches it by hash and puts it in the list.
+///
+/// Thumbnails on Roblox that the lockfile never knew (set in the Creator Hub,
+/// or a video) are kept, after the declared ones. `previews` replaces the
+/// whole list, and `sync` does not take off what it did not put there.
+async fn apply_own_thumbnails(
+    client: &RbxClient,
+    plan: &crate::diff::ThumbnailPlan,
+    lockfile: &mut Lockfile,
+    lockfile_path: &std::path::Path,
+    env: &str,
+) -> Result<()> {
+    use crate::api::place_media::Preview;
+
+    println!("\n{} thumbnails...", "Syncing".cyan().bold());
+    let mut new_image_ids: Vec<Option<u64>> = Vec::with_capacity(plan.uploads.len());
+    if !plan.uploads.is_empty() {
+        let creator = client.image_creator().await?;
+        for upload in &plan.uploads {
+            println!("  Uploading {}", upload.path.display());
+            let image_id = client
+                .upload_image_asset(&upload.bytes, &creator, "Experience thumbnail")
+                .await
+                .context("uploading a thumbnail")?;
+            lockfile.env_mut(env).media.thumbnails.push(MediaLock {
+                hash: upload.hash.clone(),
+                image_id: Some(image_id),
+            });
+            lockfile.save(lockfile_path)?;
+            new_image_ids.push(Some(image_id));
+        }
+    }
+
+    let want = desired_order(plan, &new_image_ids);
+    let current = client.get_place_previews().await?;
+    let known: std::collections::HashSet<u64> = lockfile
+        .env_view(env)
+        .media
+        .thumbnails
+        .iter()
+        .filter_map(|m| m.image_id)
+        .chain(plan.deletes.iter().copied())
+        .collect();
+    // Declared ones first, keeping the alt text Roblox already holds for them.
+    let mut list: Vec<Preview> = want
+        .iter()
+        .map(|id| {
+            current
+                .iter()
+                .find(|p| p.asset_id() == Some(*id))
+                .cloned()
+                .unwrap_or_else(|| Preview::image(*id))
+        })
+        .collect();
+    let foreign: Vec<Preview> = current
+        .iter()
+        .filter(|p| p.asset_id().is_none_or(|id| !known.contains(&id)))
+        .cloned()
+        .collect();
+    if !foreign.is_empty() {
+        println!(
+            "  Keeping {} thumbnail(s) the lockfile does not know, after the declared ones",
+            foreign.len()
+        );
+    }
+    list.extend(foreign);
+    for id in &plan.deletes {
+        println!("  Removing thumbnail {id}");
+    }
+
+    if list != current {
+        client.set_place_previews(&list).await?;
+    }
+
+    let order: std::collections::HashMap<u64, usize> =
+        want.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    let thumbnails = &mut lockfile.env_mut(env).media.thumbnails;
+    thumbnails.retain(|m| m.image_id.is_some_and(|id| order.contains_key(&id)));
+    thumbnails.sort_by_key(|m| m.image_id.and_then(|id| order.get(&id)).copied());
+    lockfile.save(lockfile_path)?;
+    println!("  {} thumbnails synced", "✓".green());
     Ok(())
 }
 
@@ -938,10 +1032,15 @@ async fn check_media_target(
                 .map(|id| id.to_string())
                 .collect();
             if !untracked.is_empty() {
+                let consequence = if target == MediaSet::Own {
+                    "so sync keeps them, after the ones this file declares"
+                } else {
+                    "so no sync will order or delete them"
+                };
                 println!(
-                    "\n{} {} thumbnail(s) in {} are not in the lockfile, so no sync will order \
-                     or delete them: {}. Remove them in the Creator Hub, or Roblox keeps them \
-                     beside the ones this file declares.",
+                    "\n{} {} thumbnail(s) in {} are not in the lockfile, {consequence}: {}. \
+                     Remove them in the Creator Hub, or Roblox keeps them beside the ones this \
+                     file declares.",
                     "Media:".yellow().bold(),
                     untracked.len(),
                     target.describe(),
@@ -1732,6 +1831,130 @@ mod ordering_tests {
         assert!(!needs(Access::Public));
         assert!(!needs(Access::Private));
         assert!(needs(limited(&[Audience::Playtesters])));
+    }
+
+    /// The experience's own thumbnails: the new image is uploaded, then the
+    /// whole list goes in one PATCH, in the declared order, the dropped one
+    /// left out and one the lockfile never knew kept at the end. No cookie.
+    #[tokio::test]
+    async fn own_thumbnails_are_written_as_one_list() {
+        use crate::diff::{ThumbSlot, ThumbUpload, ThumbnailPlan};
+
+        let server = MockServer::start().await;
+        let ok = |body: serde_json::Value| ResponseTemplate::new(200).set_body_json(body);
+        Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path(format!(
+                "/cloud/v2/universes/{UNIVERSE}"
+            )))
+            .respond_with(ok(json!({ "user": "users/5" })))
+            .mount(&server)
+            .await;
+        Mock::given(wiremock::matchers::method("POST"))
+            .and(wiremock::matchers::path("/assets/v1/assets"))
+            .respond_with(ok(json!({
+                "path": "operations/up", "done": true, "response": { "assetId": "777" }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path(format!(
+                "/assets/v1/assets/{PLACE}"
+            )))
+            .respond_with(ok(json!({ "previews": [
+                { "asset": "assets/10", "altText": "a" },
+                { "asset": "assets/20" },
+                { "asset": "assets/99" }
+            ]})))
+            .mount(&server)
+            .await;
+        Mock::given(wiremock::matchers::method("PATCH"))
+            .and(wiremock::matchers::path(format!(
+                "/assets/v1/assets/{PLACE}"
+            )))
+            .respond_with(ok(
+                json!({ "path": "operations/p", "done": true, "response": {} }),
+            ))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut lockfile = Lockfile::default();
+        lockfile.env_mut("test").media.thumbnails = vec![
+            MediaLock {
+                hash: "ten".into(),
+                image_id: Some(10),
+            },
+            MediaLock {
+                hash: "twenty".into(),
+                image_id: Some(20),
+            },
+        ];
+        // Recorded for the own set, as `sync` writes it.
+        lockfile.env_mut("test").media.written_for = Some(MediaSet::Own.lock_key());
+        let client = RbxClient::new(Some("test-key".into()), None, UNIVERSE, PLACE, false, None)
+            .with_base_url(server.uri());
+
+        apply_plan(
+            &client,
+            &SyncPlan {
+                thumbnails: ThumbnailPlan {
+                    deletes: vec![20],
+                    uploads: vec![ThumbUpload {
+                        bytes: vec![1],
+                        hash: "new".into(),
+                        path: "new.png".into(),
+                        slot_index: 0,
+                    }],
+                    slots: vec![
+                        ThumbSlot::NewUpload { hash: "new".into() },
+                        ThumbSlot::Keep {
+                            hash: "ten".into(),
+                            image_id: 10,
+                        },
+                    ],
+                    needs_reorder: false,
+                },
+                ..SyncPlan::default()
+            },
+            &Game::default(),
+            ApplyTarget {
+                env: "test",
+                universe_id: UNIVERSE,
+                place_id: PLACE,
+            },
+            &mut lockfile,
+            &dir.path().join(LOCKFILE_NAME),
+        )
+        .await
+        .expect("own thumbnails go through the key");
+
+        let requests = server.received_requests().await.unwrap();
+        let patch = requests
+            .iter()
+            .find(|r| r.method.as_str() == "PATCH")
+            .expect("one PATCH");
+        let body = String::from_utf8_lossy(&patch.body).to_string();
+        let sent: serde_json::Value =
+            serde_json::from_str(&body[body.find('{').unwrap()..=body.rfind('}').unwrap()])
+                .unwrap();
+        assert_eq!(
+            sent["previews"],
+            json!([
+                { "asset": "assets/777" },
+                { "asset": "assets/10", "altText": "a" },
+                { "asset": "assets/99" }
+            ])
+        );
+        let ids: Vec<Option<u64>> = lockfile
+            .env_view("test")
+            .media
+            .thumbnails
+            .iter()
+            .map(|m| m.image_id)
+            .collect();
+        assert_eq!(ids, vec![Some(777), Some(10)]);
     }
 
     /// The key switch goes through with no cookie at all, and never asks
