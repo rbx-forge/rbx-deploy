@@ -362,10 +362,13 @@ main = 250
             "drift must exit 2, not 1: {err:#}"
         );
         let text = format!("{err:#}");
-        assert!(text.contains("for env staging"), "names the env: {text}");
+        // The whole list, up to its full stop: "for env dev, staging." or
+        // "for env staging, dev." would fail it. Matching "dev" anywhere in the
+        // text failed on a machine whose home folder contains it, since the
+        // message names the config's path.
         assert!(
-            !text.contains("dev"),
-            "and only the env that drifted: {text}"
+            text.contains("for env staging."),
+            "names the env, and only the env that drifted: {text}"
         );
     }
 
