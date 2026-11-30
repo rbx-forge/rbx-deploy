@@ -179,8 +179,8 @@ const SETTING_TABLES: &[&str] = &[
 ];
 
 /// A key in a `[passes.*]`, `[products.*]` or `[badges.*]` table, in one of
-/// their `[envs.<name>.*]` overlays, or in a plain table such as `[settings]`,
-/// that this build reads nothing from.
+/// their `[envs.<name>.*]` overlays, directly under an `[envs.<name>]` overlay,
+/// or in a plain table such as `[settings]`, that this build reads nothing from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnknownItemKey {
     /// The table as the file spells it: `passes.VIP`, `envs.prod.products.Coins`.
@@ -191,8 +191,8 @@ pub struct UnknownItemKey {
     pub valid_on: Vec<ResourceKind>,
 }
 
-/// Every key an item table, or one of the plain tables (`SETTING_TABLES`),
-/// sets in `content` that the config structs do not read, in file order.
+/// Every key an item table, an env overlay, or one of the plain tables
+/// (`SETTING_TABLES`), sets in `content` that the config structs do not read, in file order.
 ///
 /// Read through `serde_ignored`, so what counts as known is whatever the
 /// structs deserialize, with no list beside them to fall out of step. Keys
@@ -229,6 +229,21 @@ pub fn unknown_item_keys(content: &str) -> Vec<UnknownItemKey> {
                 let (key, table) = segments.split_last().expect("two segments at least");
                 found.push(UnknownItemKey {
                     table: table.join("."),
+                    key: key.clone(),
+                    valid_on: Vec::new(),
+                });
+                continue;
+            }
+        }
+        // A key directly under an env overlay that is not one of its three
+        // resource sections: `[envs.prod.pass.VIP]` for `passes`, or
+        // `[envs.prod] pricee = 5`. serde drops it, so the overlay it was
+        // meant to be would silently never apply in that env. Like the plain
+        // tables, there is no kind to hint at.
+        if let [envs, env, key, ..] = segments.as_slice() {
+            if envs == "envs" && !ResourceKind::ALL.into_iter().any(|k| k.section() == key) {
+                found.push(UnknownItemKey {
+                    table: format!("envs.{env}"),
                     key: key.clone(),
                     valid_on: Vec::new(),
                 });
