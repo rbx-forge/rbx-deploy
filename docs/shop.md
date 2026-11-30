@@ -28,7 +28,7 @@ Every table the file accepts is on [Configuration](shop-config.md); the generate
 
 Pull never moves a field from the overlays back into the base: do that by hand, and the next pull removes the redundant overlay entries. A resource that exists only in one env's overlay is stubbed to `0` in the other envs' modules, which `MarketplaceService` and `BadgeService` treat as a no-op.
 
-`pull` and `rename` edit `rbxshop.toml` in place: comments, key order and keys `rbx` does not know survive. An unrecognised top-level key is kept and named on stderr, and so is an unrecognised key in a pass or product table or its env overlay, with the kind it belongs to when it is another kind's (`trial` on a product applies to passes only). A badge table refuses an unknown key instead.
+`pull` and `rename` edit `rbxshop.toml` in place: comments, key order and keys `rbx` does not know survive. An unrecognised top-level key is kept and named on stderr, and so is an unrecognised key in a pass or product table or its env overlay, with the kind it belongs to when it is another kind's (`trial` on a product applies to passes only), or in `[settings]`, `[codegen]`, `[icons]`, `[gifts]`, `[include]`, `[experience]` and `[owner]` (a misspelled `default_trail` is named rather than ignored). A badge table refuses an unknown key instead.
 
 ## Gift products
 

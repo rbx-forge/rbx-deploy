@@ -612,6 +612,37 @@ fn a_dotted_item_key_stays_one_table() {
 #[test]
 fn known_and_removed_keys_are_not_reported() {
     let every_key = r#"
+[experience]
+universe_id = 1234567890
+
+[owner]
+type = "user"
+id = 1234567890
+
+[codegen]
+output = "src/shared/Shop"
+typescript = true
+style = "nested"
+
+[codegen.paths]
+passes = "Passes"
+badges = "Badges"
+products = "Products"
+
+[codegen.extra]
+"a.b" = 1
+
+[icons]
+bleed = true
+
+[gifts]
+label = "[GIFT] "
+key_prefix = "Gift"
+capitalize_key = false
+
+[include]
+files = ["more.toml"]
+
 [settings]
 default_managed_pricing = true
 default_trial = true
@@ -654,6 +685,96 @@ trial = false
         unknown_root_keys(every_key)
     );
     assert!(unknown_item_keys("[passes.VIP]\nregional_pricing = true\n").is_empty());
+}
+
+/// The silent path this closes: a misspelled `default_trail` parsed, set
+/// nothing, and said nothing, so every pass kept the Roblox default the user
+/// meant to change.
+#[test]
+fn a_misspelled_settings_key_is_named_in_its_table() {
+    let found = unknown_item_keys(
+        "[settings]
+default_trail = true
+default_trial = false
+",
+    );
+    assert_eq!(
+        found,
+        [UnknownItemKey {
+            table: "settings".into(),
+            key: "default_trail".into(),
+            valid_on: Vec::new(),
+        }]
+    );
+}
+
+#[test]
+fn every_plain_table_reports_an_ignored_key_and_nested_ones_name_their_table() {
+    let found = unknown_item_keys(
+        r#"
+[experience]
+universe_id = 1234567890
+universe = 1
+
+[owner]
+type = "user"
+id = 1234567890
+group = 5
+
+[codegen]
+output = "src/shared/Shop"
+outptu = "x"
+
+[codegen.paths]
+passes = "Passes"
+pass = "x"
+
+[icons]
+bleed = true
+blead = true
+
+[gifts]
+label = "[GIFT] "
+lable = "x"
+
+[include]
+files = []
+file = []
+
+[settings]
+default_trail = true
+"#,
+    );
+    let named: Vec<(&str, &str)> = found
+        .iter()
+        .map(|u| (u.table.as_str(), u.key.as_str()))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("experience", "universe"),
+            ("owner", "group"),
+            ("codegen", "outptu"),
+            ("codegen.paths", "pass"),
+            ("icons", "blead"),
+            ("gifts", "lable"),
+            ("include", "file"),
+            ("settings", "default_trail"),
+        ]
+    );
+    assert!(found.iter().all(|u| u.valid_on.is_empty()));
+}
+
+/// The warning is printed on load and never fails it, like the item keys.
+#[test]
+fn a_misspelled_settings_key_still_loads() {
+    let (_dir, path) = write_config(
+        "[settings]
+default_trail = true
+",
+    );
+    let config = Config::load(&path).expect("an unknown key is a warning, not an error");
+    assert!(config.settings.default_trial.is_none());
 }
 
 /// Warned about, never refused: a key from a newer release, in the main file
