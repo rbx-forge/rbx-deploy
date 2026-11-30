@@ -100,23 +100,18 @@ impl RbxClient {
         &self.hosts
     }
 
-    pub fn cookie_header(&self) -> Result<String> {
-        self.optional_cookie_header().ok_or_else(|| {
+    /// The raw cookie, or the error a command that needs one gives without it.
+    ///
+    /// A request closure builds its header from this with
+    /// `rbx_core::session::cookie_header` on every attempt, so a value Roblox
+    /// rotated during the run (`rbx_core::cookie`) is the one a retry sends.
+    pub(crate) fn cookie(&self) -> Result<&str> {
+        self.cookie.as_deref().ok_or_else(|| {
             anyhow::anyhow!(
                 "A .ROBLOSECURITY cookie is required for this command. Pass --cookie, set \
                  RBX_COOKIE, or sign in to Roblox Studio locally."
             )
         })
-    }
-
-    /// Build a `.ROBLOSECURITY=<value>` header if a cookie is available.
-    /// Used by list endpoints that work without auth but need the cookie to reveal
-    /// private resources (e.g. private universes / places owned by the user or group).
-    ///
-    /// The prefixing itself lives in `rbx_core::session`, so the session check
-    /// and the calls it vouches for send the same bytes.
-    pub fn optional_cookie_header(&self) -> Option<String> {
-        self.cookie.as_deref().map(rbx_core::session::cookie_header)
     }
 
     /// Refuse to go on when the cookie is no longer a session (#63).
@@ -192,13 +187,13 @@ impl RbxClient {
         url: &str,
         body: Option<serde_json::Value>,
     ) -> Result<T> {
-        let cookie = self.cookie_header()?;
+        let cookie = self.cookie()?;
         let response = self
             .send_with_csrf(|| {
                 let mut req = self
                     .client
                     .request(method.clone(), url)
-                    .header(header::COOKIE, &cookie);
+                    .header(header::COOKIE, rbx_core::session::cookie_header(cookie));
                 if let Some(b) = &body {
                     req = req.json(b);
                 }
@@ -222,12 +217,12 @@ impl RbxClient {
         T: serde::de::DeserializeOwned,
         F: Fn() -> multipart::Form,
     {
-        let cookie = self.cookie_header()?;
+        let cookie = self.cookie()?;
         let response = self
             .send_with_csrf(|| {
                 self.client
                     .request(method.clone(), url)
-                    .header(header::COOKIE, &cookie)
+                    .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
                     .multipart(build_form())
             })
             .await?;

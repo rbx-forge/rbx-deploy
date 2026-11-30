@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its audience has no key route. Open Cloud's own universe PATCH answers
   `200` to `visibility` and changes nothing, so it is not used.
   ([#89](https://github.com/rbx-forge/rbx-deploy/issues/89))
+- **A session cookie that Roblox rotates during a run is followed.** Roblox
+  may answer a request with a new `.ROBLOSECURITY` value (`Set-Cookie`), and
+  the old one can then be refused. Built on rbx-core 0.4.0, `rbx meta`,
+  `rbx init` and `rbx import` send the new value for the rest of the run, and
+  the first rotation prints one warning on stderr: a cookie from `--cookie` or
+  `RBX_COOKIE` will expire and has to be replaced, while one read from Roblox
+  Studio is renewed by Studio. The value is never printed, logged or written
+  anywhere, Studio's credential store included.
 
 ### Fixed
 

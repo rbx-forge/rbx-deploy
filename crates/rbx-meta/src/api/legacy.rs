@@ -183,9 +183,10 @@ impl RbxClient {
         let response = self
             .client
             .get(&url)
-            .header(header::COOKIE, format!(".ROBLOSECURITY={}", cookie))
+            .header(header::COOKIE, rbx_core::session::cookie_header(&cookie))
             .send()
             .await?;
+        rbx_core::cookie::observe(&response);
 
         let status = response.status();
         let body = response.text().await?;
@@ -202,12 +203,11 @@ impl RbxClient {
     pub async fn patch_place_legacy(&self, body: Value) -> Result<()> {
         let cookie = self.cookie_header()?.to_string();
         let url = self.legacy_url(&format!("{}/{}", PLACE_LEGACY_PATH, self.place_id));
-        let cookie_header = format!(".ROBLOSECURITY={}", cookie);
 
         let build = || {
             self.client
                 .patch(&url)
-                .header(header::COOKIE, &cookie_header)
+                .header(header::COOKIE, rbx_core::session::cookie_header(&cookie))
                 .header(header::CONTENT_TYPE, "application/json")
                 .json(&body)
         };
@@ -229,9 +229,10 @@ impl RbxClient {
         let response = self
             .client
             .get(&url)
-            .header(header::COOKIE, format!(".ROBLOSECURITY={}", cookie))
+            .header(header::COOKIE, rbx_core::session::cookie_header(&cookie))
             .send()
             .await?;
+        rbx_core::cookie::observe(&response);
         let status = response.status();
         let body = response.text().await?;
         if !status.is_success() {
@@ -258,12 +259,11 @@ impl RbxClient {
             "{}/{}/configuration",
             UNIVERSE_CONFIG_PATH, self.universe_id
         ));
-        let cookie_header = format!(".ROBLOSECURITY={}", cookie);
 
         let build = || {
             self.client
                 .patch(&url)
-                .header(header::COOKIE, &cookie_header)
+                .header(header::COOKIE, rbx_core::session::cookie_header(&cookie))
                 .header(header::CONTENT_TYPE, "application/json")
                 .json(&body)
         };
@@ -334,12 +334,11 @@ impl RbxClient {
             "{}/{}/activate",
             UNIVERSE_LEGACY_PATH, self.universe_id
         ));
-        let cookie_header = format!(".ROBLOSECURITY={}", cookie);
 
         let build = || {
             self.client
                 .post(&url)
-                .header(header::COOKIE, &cookie_header)
+                .header(header::COOKIE, rbx_core::session::cookie_header(&cookie))
                 .header(header::CONTENT_LENGTH, "0")
         };
 
@@ -365,12 +364,11 @@ impl RbxClient {
             "{}/{}/deactivate",
             UNIVERSE_LEGACY_PATH, self.universe_id
         ));
-        let cookie_header = format!(".ROBLOSECURITY={}", cookie);
 
         let build = || {
             self.client
                 .post(&url)
-                .header(header::COOKIE, &cookie_header)
+                .header(header::COOKIE, rbx_core::session::cookie_header(&cookie))
                 .header(header::CONTENT_LENGTH, "0")
         };
 

@@ -170,7 +170,7 @@ pub async fn fetch_places(
         let page: DevelopPlacesPage = rbx_core::api::execute_json(|| async {
             let mut req = client.get(&url);
             if let Some(c) = cookie {
-                req = req.header(reqwest::header::COOKIE, c);
+                req = req.header(reqwest::header::COOKIE, rbx_core::session::cookie_header(c));
             }
             Ok(req.send().await?)
         })
@@ -226,7 +226,7 @@ async fn fetch_root_place_id(
     let info: DevelopUniverse = rbx_core::api::execute_json(|| async {
         let mut req = client.get(&url);
         if let Some(c) = cookie {
-            req = req.header(reqwest::header::COOKIE, c);
+            req = req.header(reqwest::header::COOKIE, rbx_core::session::cookie_header(c));
         }
         Ok(req.send().await?)
     })

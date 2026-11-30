@@ -88,6 +88,11 @@ pub(crate) async fn run_with(
     // which `docs/cookie.md` states as a rule of this command. The domains it
     // runs afterwards are ordinary invocations and resolve the usual way.
     let cookie = global.cookie.clone();
+    // Held as the run's cookie, so a value Roblox rotates during the listing
+    // is the one the domains send afterwards (`rbx_core::cookie`).
+    if let Some(c) = &cookie {
+        rbx_core::cookie::hold(c, rbx_core::cookie::CookieSource::Explicit);
+    }
     let client = rbx_core::api::build_client();
 
     // ── resolve, before anything is written ──

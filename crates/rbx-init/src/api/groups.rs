@@ -109,7 +109,7 @@ impl RbxClient {
     }
 
     pub async fn list_authenticated_user_groups(&self) -> Result<Vec<UserGroupEntry>> {
-        let cookie = self.cookie_header()?;
+        let cookie = self.cookie()?;
 
         let user: AuthenticatedUser = {
             let response = self
@@ -117,7 +117,7 @@ impl RbxClient {
                     Ok(self
                         .client
                         .get(self.hosts().users.join("/v1/users/authenticated"))
-                        .header(header::COOKIE, &cookie)
+                        .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
                         .send()
                         .await?)
                 })

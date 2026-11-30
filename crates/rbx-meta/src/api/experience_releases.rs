@@ -28,9 +28,10 @@ impl RbxClient {
         let response = self
             .client
             .get(&url)
-            .header(header::COOKIE, format!(".ROBLOSECURITY={}", cookie))
+            .header(header::COOKIE, rbx_core::session::cookie_header(&cookie))
             .send()
             .await?;
+        rbx_core::cookie::observe(&response);
 
         let status = response.status();
         let body = response.text().await?;
@@ -52,7 +53,6 @@ impl RbxClient {
     pub async fn set_beta_mode(&self, enabled: bool) -> Result<()> {
         let cookie = self.cookie_header()?.to_string();
         let url = self.api_url(&format!("{PATH}/release_status"));
-        let cookie_header = format!(".ROBLOSECURITY={}", cookie);
         let release_status = if enabled {
             "RELEASE_STATUS_BETA"
         } else {
@@ -66,7 +66,7 @@ impl RbxClient {
         let build = || {
             self.client
                 .post(&url)
-                .header(header::COOKIE, &cookie_header)
+                .header(header::COOKIE, rbx_core::session::cookie_header(&cookie))
                 .header(header::CONTENT_TYPE, "application/json")
                 .header(header::ORIGIN, "https://create.roblox.com")
                 .header(header::REFERER, "https://create.roblox.com/")
