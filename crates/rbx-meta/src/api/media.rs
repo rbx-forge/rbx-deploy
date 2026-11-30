@@ -163,7 +163,7 @@ impl RbxClient {
     /// is rebuilt per attempt because a CSRF retry resends the request, and a
     /// multipart body is consumed by the first send.
     async fn publish_png(&self, url: &str, file_name: &str, png: &[u8]) -> Result<String> {
-        let cookie = rbx_core::session::cookie_header(self.cookie_header()?);
+        let cookie = self.cookie_header()?;
         let build = || {
             let part = multipart::Part::bytes(png.to_vec())
                 .file_name(file_name.to_string())
@@ -171,7 +171,7 @@ impl RbxClient {
                 .expect("image/png is a valid mime type");
             self.client
                 .post(url)
-                .header(header::COOKIE, &cookie)
+                .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
                 .multipart(multipart::Form::new().part("request.files", part))
         };
         let response = self.send_response_with_csrf(build).await?;
@@ -297,12 +297,16 @@ impl RbxClient {
     /// Delete a thumbnail of the set this client writes, by its id.
     pub async fn delete_thumbnail(&self, image_id: u64) -> Result<()> {
         let Some(code) = &self.language_code else {
-            let cookie = rbx_core::session::cookie_header(self.cookie_header()?);
+            let cookie = self.cookie_header()?;
             let url = self.legacy_url(&format!(
                 "/v1/universes/{}/thumbnails/{image_id}",
                 self.universe_id
             ));
-            let build = || self.client.delete(&url).header(header::COOKIE, &cookie);
+            let build = || {
+                self.client
+                    .delete(&url)
+                    .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
+            };
             return self
                 .send_with_csrf(build)
                 .await
@@ -340,9 +344,10 @@ impl RbxClient {
         );
         let mut req = self.client.get(&url);
         if let Some(c) = &self.cookie {
-            req = req.header(header::COOKIE, format!(".ROBLOSECURITY={}", c));
+            req = req.header(header::COOKIE, rbx_core::session::cookie_header(c));
         }
         let response = req.send().await?;
+        rbx_core::cookie::observe(&response);
         let status = response.status();
         let body = response.text().await?;
         if !status.is_success() {
@@ -384,9 +389,10 @@ impl RbxClient {
         );
         let mut req = self.client.get(&url);
         if let Some(c) = &self.cookie {
-            req = req.header(header::COOKIE, format!(".ROBLOSECURITY={}", c));
+            req = req.header(header::COOKIE, rbx_core::session::cookie_header(c));
         }
         let response = req.send().await?;
+        rbx_core::cookie::observe(&response);
         let status = response.status();
         let body = response.text().await?;
         if !status.is_success() {
@@ -441,7 +447,7 @@ impl RbxClient {
     /// Reorder thumbnails. `image_ids` is the desired final order.
     pub async fn reorder_thumbnails(&self, image_ids: &[u64]) -> Result<()> {
         let Some(code) = &self.language_code else {
-            let cookie = rbx_core::session::cookie_header(self.cookie_header()?);
+            let cookie = self.cookie_header()?;
             let url = self.legacy_url(&format!(
                 "/v1/universes/{}/thumbnails/order",
                 self.universe_id
@@ -450,7 +456,7 @@ impl RbxClient {
             let build = || {
                 self.client
                     .post(&url)
-                    .header(header::COOKIE, &cookie)
+                    .header(header::COOKIE, rbx_core::session::cookie_header(cookie))
                     .json(&body)
             };
             return self
@@ -712,6 +718,40 @@ mod own_media_tests {
             .await;
 
         let c = client(&h, Some("session"), None);
+        c.delete_thumbnail(555).await.unwrap();
+        c.reorder_thumbnails(&[2, 1]).await.unwrap();
+    }
+
+    /// Roblox may rotate the cookie on any answer. The next request of the
+    /// run sends the new value, not the one the client was built with.
+    #[tokio::test]
+    async fn a_rotated_cookie_is_sent_by_the_next_request() {
+        let h = hosts().await;
+        Mock::given(method("DELETE"))
+            .and(path(format!("/v1/universes/{UNIVERSE}/thumbnails/555")))
+            .and(header("cookie", ".ROBLOSECURITY=before-rotation"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({}))
+                    .append_header(
+                        "set-cookie",
+                        ".ROBLOSECURITY=after-rotation; path=/; HttpOnly",
+                    ),
+            )
+            .expect(1)
+            .mount(&h.legacy)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(format!("/v1/universes/{UNIVERSE}/thumbnails/order")))
+            .and(header("cookie", ".ROBLOSECURITY=after-rotation"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+            .expect(1)
+            .mount(&h.legacy)
+            .await;
+
+        // What cookie resolution does for a run; no other test here holds one.
+        rbx_core::cookie::hold("before-rotation", rbx_core::cookie::CookieSource::Explicit);
+        let c = client(&h, Some("before-rotation"), None);
         c.delete_thumbnail(555).await.unwrap();
         c.reorder_thumbnails(&[2, 1]).await.unwrap();
     }

@@ -70,13 +70,12 @@ impl RbxClient {
         // reads as the default host instead.
         let develop = &self.hosts().develop;
         let url = develop.join(&format!("/v1/universes/{universe_id}"));
-        let cookie = self.optional_cookie_header();
-        let cookie_ref = cookie.as_deref();
+        let cookie = self.cookie.as_deref();
         let response = self
             .execute_public(|| async {
                 let mut req = self.client.get(&url);
-                if let Some(c) = cookie_ref {
-                    req = req.header(reqwest::header::COOKIE, c);
+                if let Some(c) = cookie {
+                    req = req.header(reqwest::header::COOKIE, rbx_core::session::cookie_header(c));
                 }
                 Ok(req.send().await?)
             })
@@ -94,7 +93,7 @@ impl RbxClient {
     }
 
     pub async fn list_group_universes(&self, group_id: u64) -> Result<Vec<GroupUniverseEntry>> {
-        let cookie = self.optional_cookie_header();
+        let cookie = self.cookie.as_deref();
         let mut all = Vec::new();
         let mut cursor: Option<String> = None;
 
@@ -109,12 +108,12 @@ impl RbxClient {
                 url.push_str(&rbx_core::api::encode_query_value(c));
             }
 
-            let cookie_ref = cookie.as_deref();
             let response = self
                 .execute_public(|| async {
                     let mut req = self.client.get(&url);
-                    if let Some(c) = cookie_ref {
-                        req = req.header(reqwest::header::COOKIE, c);
+                    if let Some(c) = cookie {
+                        req = req
+                            .header(reqwest::header::COOKIE, rbx_core::session::cookie_header(c));
                     }
                     Ok(req.send().await?)
                 })

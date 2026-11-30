@@ -67,6 +67,10 @@ The existence, id and name of a universe or place are public, whatever its visib
 
 The cookie lives in memory for the run and goes only into the `Cookie` header of the Roblox call that needs it. No file `rbx` writes can hold it, nothing logs it, and `--help` never prints the value of `RBX_COOKIE` or `RBX_API_KEY`.
 
+## When Roblox rotates it
+
+Roblox may answer a request with a new `.ROBLOSECURITY` value. `rbx` sends that value for the rest of the run, keeps it in memory only, and prints one warning on stderr. The cookie you stored is then on its way out: replace `RBX_COOKIE` (or what you pass to `--cookie`) with a fresh one. A cookie read from Roblox Studio is not written back; Studio renews its own session, so if a later run reports an expired session, open Studio once.
+
 ## Turning it off
 
 ```sh
