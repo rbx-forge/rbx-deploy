@@ -96,6 +96,53 @@ fn finish<T: JsonSchema>(
     }
 }
 
+/// Join the lines of each paragraph of a doc comment, keeping the lines that
+/// are structure rather than prose.
+///
+/// A line-by-line pass that knows whether it is inside a fence, not a split on
+/// blank lines: a fenced block can hold a blank line of its own, and a
+/// paragraph can introduce a fence without a blank line before it, and both
+/// used to have their lines joined into one. Fenced lines (the fences included)
+/// always keep their newlines. A list item starts a line of its own and takes
+/// its wrapped continuation lines, so a bulleted list stays a list in an
+/// editor tooltip instead of running together into one sentence.
+fn unwrap_paragraphs(text: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    // Whether the last line pushed is prose or a list item that the next prose
+    // line continues.
+    let mut open = false;
+    let mut in_fence = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if in_fence || trimmed.starts_with("```") {
+            if trimmed.starts_with("```") {
+                in_fence = !in_fence;
+            }
+            out.push(line.to_string());
+            open = false;
+        } else if trimmed.is_empty() {
+            out.push(String::new());
+            open = false;
+        } else if is_list_item(trimmed) || !open {
+            out.push(line.to_string());
+            open = true;
+        } else if let Some(last) = out.last_mut() {
+            last.push(' ');
+            last.push_str(trimmed);
+        }
+    }
+    out.join("\n")
+}
+
+/// `- x`, `* x` and `1. x`, which is every list marker the doc comments use.
+fn is_list_item(trimmed: &str) -> bool {
+    if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+        return true;
+    }
+    let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
+    digits > 0 && trimmed[digits..].starts_with(". ")
+}
+
 /// Make the descriptions read well in an editor, everywhere in the schema, and
 /// spell a single allowed value the way the schemas always have.
 ///
@@ -121,19 +168,6 @@ fn finish<T: JsonSchema>(
 /// mean the same in draft 7; the `enum` form is kept so an editor that offers
 /// completions from `enum` only goes on offering these values.
 fn tidy(root: &mut schemars::Schema) {
-    fn unwrap_paragraphs(text: &str) -> String {
-        text.split("\n\n")
-            .map(|paragraph| {
-                if paragraph.starts_with("```") {
-                    paragraph.to_string()
-                } else {
-                    paragraph.replace('\n', " ")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n")
-    }
-
     fn clean(text: &str) -> String {
         let text = unwrap_paragraphs(text);
         let mut out = String::with_capacity(text.len());
@@ -169,25 +203,44 @@ fn tidy(root: &mut schemars::Schema) {
         if let Some(Value::String(description)) = object.get_mut("description") {
             *description = clean(description);
         }
-        if let Some(Value::Object(properties)) = object.get_mut("properties") {
-            properties.values_mut().for_each(walk);
+        // Keys whose value maps names to subschemas.
+        for key in [
+            "properties",
+            "patternProperties",
+            "dependentSchemas",
+            "dependencies",
+            "$defs",
+            "definitions",
+        ] {
+            if let Some(Value::Object(subschemas)) = object.get_mut(key) {
+                subschemas.values_mut().for_each(walk);
+            }
         }
-        if let Some(additional) = object.get_mut("additionalProperties") {
-            walk(additional);
+        // Keys whose value is one subschema. `items` is also in the list below
+        // because draft 7 allows it to be an array of them (the tuple form).
+        for key in [
+            "additionalProperties",
+            "additionalItems",
+            "items",
+            "propertyNames",
+            "not",
+            "if",
+            "then",
+            "else",
+            "contains",
+        ] {
+            if let Some(subschema) = object.get_mut(key) {
+                walk(subschema);
+            }
         }
-        if let Some(items) = object.get_mut("items") {
-            walk(items);
-        }
-        for key in ["anyOf", "oneOf", "allOf"] {
+        // Keys whose value is a list of subschemas.
+        for key in ["anyOf", "oneOf", "allOf", "prefixItems", "items"] {
             if let Some(Value::Array(subschemas)) = object.get_mut(key) {
                 subschemas.iter_mut().for_each(walk);
             }
         }
     }
 
-    if let Some(Value::Object(definitions)) = root.get_mut("definitions") {
-        definitions.values_mut().for_each(walk);
-    }
     if let Some(object) = root.as_object_mut() {
         walk_object(object);
     }
@@ -478,6 +531,176 @@ mod tests {
         assert!(
             required.is_empty(),
             "an overlay field cannot be required: {required:?}"
+        );
+    }
+
+    #[test]
+    fn a_paragraph_is_joined_onto_one_line() {
+        assert_eq!(
+            unwrap_paragraphs(
+                "one two
+three four
+
+next paragraph
+wrapped"
+            ),
+            "one two three four
+
+next paragraph wrapped"
+        );
+    }
+
+    /// A fenced block with a blank line in it used to be cut at the blank line,
+    /// and the half after it had its lines joined.
+    #[test]
+    fn a_fenced_block_keeps_its_lines_even_across_a_blank_line() {
+        let text = "Intro line.
+
+```toml
+a = 1
+
+b = 2
+```
+
+After
+the fence.";
+        assert_eq!(
+            unwrap_paragraphs(text),
+            "Intro line.
+
+```toml
+a = 1
+
+b = 2
+```
+
+After the fence."
+        );
+    }
+
+    /// A paragraph that leads into a fence without a blank line used to be
+    /// kept as it was only if it started with the fence, so this one was
+    /// flattened into a single line, fence and all.
+    #[test]
+    fn text_followed_directly_by_a_fence_keeps_the_fence_on_its_own_lines() {
+        let text = "For example
+like this:
+```
+x = 1
+y = 2
+```
+and then
+more prose.";
+        assert_eq!(
+            unwrap_paragraphs(text),
+            "For example like this:
+```
+x = 1
+y = 2
+```
+and then more prose."
+        );
+    }
+
+    #[test]
+    fn list_items_stay_on_their_own_lines() {
+        let text = "Choose one:
+- first option
+  that wraps
+* second
+1. third
+2. fourth
+
+Done.";
+        assert_eq!(
+            unwrap_paragraphs(text),
+            "Choose one:
+- first option that wraps
+* second
+1. third
+2. fourth
+
+Done."
+        );
+    }
+
+    #[test]
+    fn a_number_that_is_not_a_list_marker_is_prose() {
+        assert!(is_list_item("12. twelve"));
+        assert!(!is_list_item("1.5 is a number"));
+        assert!(!is_list_item("-5 is a number"));
+        assert_eq!(
+            unwrap_paragraphs(
+                "up to
+1.5 times"
+            ),
+            "up to 1.5 times"
+        );
+    }
+
+    /// `tidy` has to reach every key that holds a subschema, or a rustdoc link
+    /// in a description there survives to the editor.
+    #[test]
+    fn tidy_reaches_every_subschema_but_not_data() {
+        let link = "see [`Thing`]
+for more";
+        let tidied = "see `Thing` for more";
+        let described = || serde_json::json!({ "description": link });
+        let mut root = schemars::Schema::try_from(serde_json::json!({
+            "$defs": { "d": described() },
+            "definitions": { "d": described() },
+            "patternProperties": { "^x": described() },
+            "dependentSchemas": { "k": described() },
+            "propertyNames": described(),
+            "not": described(),
+            "if": described(),
+            "then": described(),
+            "else": described(),
+            "contains": described(),
+            "additionalItems": described(),
+            "prefixItems": [described()],
+            "items": [described()],
+            "allOf": [{ "properties": { "p": { "items": described() } } }],
+            "default": { "description": link },
+            "examples": [{ "description": link }],
+        }))
+        .expect("an object is a schema");
+        tidy(&mut root);
+        let json = root.to_value();
+
+        for pointer in [
+            "/$defs/d",
+            "/definitions/d",
+            "/patternProperties/^x",
+            "/dependentSchemas/k",
+            "/propertyNames",
+            "/not",
+            "/if",
+            "/then",
+            "/else",
+            "/contains",
+            "/additionalItems",
+            "/prefixItems/0",
+            "/items/0",
+            "/allOf/0/properties/p/items",
+        ] {
+            assert_eq!(
+                json.pointer(&format!("{pointer}/description"))
+                    .and_then(Value::as_str),
+                Some(tidied),
+                "{pointer} was not tidied"
+            );
+        }
+        assert_eq!(
+            json.pointer("/default/description").and_then(Value::as_str),
+            Some(link),
+            "a default is data and is left alone"
+        );
+        assert_eq!(
+            json.pointer("/examples/0/description")
+                .and_then(Value::as_str),
+            Some(link),
+            "an example is data and is left alone"
         );
     }
 }
