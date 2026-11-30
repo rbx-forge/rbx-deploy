@@ -99,7 +99,7 @@ fn finish<T: JsonSchema>(
     }
 }
 
-/// Make the rbxshop schema reject the keys `rbx shop` refuses.
+/// Make the schema of `rbxshop.toml` reject the keys `rbx shop` refuses.
 ///
 /// `rbx shop` refuses `store_page` and `regional_pricing` on a pass or product
 /// (and on their per-env overlays) because Roblox removed them, and a config
