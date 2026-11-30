@@ -192,6 +192,10 @@ Images are matched by content: renaming or reordering files uploads nothing.
 
 The experience's own icon and thumbnails are the start place's `icon` and `previews` (the `place_id` of the env). `sync` uploads each new image as an asset of the experience's owner, user or group, then sets the icon or writes the whole thumbnail list in one call. Roblox cannot delete an uploaded image: a thumbnail taken off the list stays in the owner's inventory, as it does from the Creator Hub. Players see a new image once moderation approves it.
 
+- `place_id` must be the start place; `sync` refuses before uploading anything otherwise.
+- Each upload is recorded in the lockfile before the call that attaches it, so a run that failed in between reuses the image instead of uploading it again.
+- The thumbnail list on Roblox is read before anything is uploaded. Thumbnails there that the lockfile does not know are kept after the declared ones, and a total above 10 is refused, naming them.
+
 The source language cannot be a `language_code`; `sync` refuses it. A translation for a locale the Creator Hub does not list (`en_us`, typically) cannot be removed there, yet is still served in place of the own thumbnails. Delete it with `rbx probe` and a key holding `legacy-universe:manage`:
 
 ```text
@@ -222,7 +226,12 @@ Writing:
 - **`public` and `private`** use the API key, with `legacy-universe:manage`: `sync` activates or deactivates the universe on `apis.roblox.com/legacy-develop/v1/universes/<id>/activate` (or `deactivate`). The scope has no universe target, so such a key can switch every universe its owner has. That is still far less than the cookie it replaces.
 - **`limited`** keeps the cookie. Its audience is a list on the legacy configuration PATCH, which has no key route, and the switch that goes with it is sent with the same cookie.
 
-Activate and deactivate only switch a universe on and off; they never change its audience. `activate` opens the universe to the audience already stored, so it makes it public only when that audience includes Everyone. Measured on 2026-11-30 on a universe whose audience had been narrowed to Editors in the Creator Hub: `activate` answered `504`, and the universe came back switched on but still open to Editors only. So before going `public`, `sync` reads the audience, and refuses before sending anything when Everyone is not in it. Set Audience to Everyone once in the Creator Hub; after that the key switches the universe on and off. The audience list is written only with the cookie, which `rbx` uses for `limited`.
+Activate and deactivate only switch a universe on and off; they never change its audience. `activate` opens the universe to the audience already stored, so it makes it public only when that audience includes Everyone. Measured on 2026-11-30 on a universe whose audience had been narrowed to Editors in the Creator Hub: `activate` answered `504`, and the universe came back switched on but still open to Editors only. So `sync` reads the audience before switching, and uses the cookie only when the key cannot reach the target:
+
+- **`public` while the audience lacks Everyone** (a universe made private by 0.20.1, or a limited one): with a cookie, `sync` writes Everyone first, then activates with the key. Without one, it refuses before sending anything and names the audience.
+- **`private` while Playtesters are listed**: with a cookie, `sync` deactivates with the key, then writes Editors only. Without one, it still switches the universe off, then fails and names Playtesters.
+
+The plan shows these as `visibility (key, audience via cookie)`. Without a cookie, a one-time change of Audience in the Creator Hub has the same effect: after it, the key alone is enough.
 
 `deactivate` leaves the audience alone the same way: measured the same day, it switched a universe off and its audience read back unchanged. So who can play is read from both fields, by `pull`, `check` and `sync` alike:
 
@@ -234,7 +243,7 @@ Activate and deactivate only switch a universe on and off; they never change its
 | switched off | includes Playtesters | `limited`, `["playtesters"]` |
 | switched off | anything else, Everyone included | `private` |
 
-Playtesters can join a switched-off universe, and the Creator Hub stores Limited, Playtesters as one; Friends and Everyone cannot. So `private` through the key switches the universe off, and fails afterwards when Playtesters is still in the audience: the key cannot remove them. Remove them in the Creator Hub, or declare `limited` with `audience = ["playtesters"]` if they should keep access.
+Playtesters can join a switched-off universe, and the Creator Hub stores Limited, Playtesters as one; Friends and Everyone cannot. That is why Playtesters left in the audience keep `private` from taking effect: a cookie removes them, or the Creator Hub, or declare `limited` with `audience = ["playtesters"]` if they should keep access.
 
 Roblox has also answered `504` to an `activate` that worked, so `sync` reads the state back after every switch, whatever the call answered, and a state that does not match is an error rather than a success.
 
