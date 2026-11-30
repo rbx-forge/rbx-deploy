@@ -213,8 +213,27 @@ impl RbxClient {
             ("deactivate", self.api_url(&path))
         };
 
-        let before = self.get_universe_state().await?;
-        let audience = audience_to_write(target, &before.audiences);
+        // The state decides whether an audience needs writing. Going private,
+        // a read that fails does not block the switch: switching off is the
+        // safe direction, and the read-back after it still decides the result.
+        let before = match self.get_universe_state().await {
+            Ok(state) => Some(state),
+            Err(error) if !target.is_active() => {
+                eprintln!(
+                    "{}",
+                    format!(
+                        "note: could not read universe {}'s audience before deactivating \
+                         ({error:#}); switching off anyway",
+                        self.universe_id
+                    )
+                    .dimmed()
+                );
+                None
+            }
+            Err(error) => return Err(error),
+        };
+        let before_audiences = before.map(|s| s.audiences).unwrap_or_default();
+        let audience = audience_to_write(target, &before_audiences);
         let write_audience = audience.as_ref().filter(|_| self.has_cookie());
 
         // Going public with an audience that lacks Everyone: activate would
@@ -230,7 +249,7 @@ impl RbxClient {
                  switches with the key. Or set Audience to Everyone once in the Creator Hub; \
                  after that the key alone is enough.",
                 self.universe_id,
-                audience_names(&before.audiences)
+                audience_names(&before_audiences)
             );
         }
 
@@ -243,14 +262,38 @@ impl RbxClient {
             }
         }
 
-        let response = self
+        // When the audience was written just above and the switch then fails,
+        // the universe is half changed: say so, with what to fix.
+        let audience_already_written = |error: anyhow::Error| match write_audience {
+            Some(audiences) if target.is_active() => error.context(format!(
+                "The audience of universe {} was already changed with the cookie, from {} to \
+                 {}, before the activate failed: the universe is still switched off, and \
+                 anyone the old audience let in while it was off can no longer join. Once the \
+                 cause below is fixed (the key's `legacy-universe:manage` scope, or the content \
+                 questionnaire), the next sync finishes the switch.",
+                self.universe_id,
+                audience_names(&before_audiences),
+                audience_names(audiences)
+            )),
+            _ => error,
+        };
+
+        let response = match self
             .client
             .post(&url)
             .header("x-api-key", &api_key)
             .json(&serde_json::json!({}))
             .send()
             .await
-            .with_context(|| format!("sending {verb} for universe {}", self.universe_id))?;
+        {
+            Ok(response) => response,
+            Err(error) => {
+                return Err(audience_already_written(
+                    anyhow::Error::from(error)
+                        .context(format!("sending {verb} for universe {}", self.universe_id)),
+                ))
+            }
+        };
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
 
@@ -258,13 +301,23 @@ impl RbxClient {
         // `activate` has answered 504 on a call that worked, so the state read
         // below is what decides.
         if status.is_client_error() {
-            return Err(self.refused(verb, status, roblox_error(status, &body)));
+            return Err(audience_already_written(self.refused(
+                verb,
+                status,
+                roblox_error(status, &body),
+            )));
         }
         let unsure = !status.is_success();
 
         if !target.is_active() {
             if let Some(audiences) = write_audience {
-                self.write_audience(audiences).await?;
+                self.write_audience(audiences).await.with_context(|| {
+                    format!(
+                        "universe {} is already switched off; only removing Playtesters from \
+                         its audience failed, which the next sync retries",
+                        self.universe_id
+                    )
+                })?;
             }
         }
 
