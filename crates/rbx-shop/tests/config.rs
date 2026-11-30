@@ -777,6 +777,97 @@ default_trail = true
     assert!(config.settings.default_trial.is_none());
 }
 
+/// The silent path this closes: `[envs.prod.pass.VIP]` (for `passes`) parsed,
+/// set nothing, and said nothing, so the overlay never applied in prod.
+#[test]
+fn a_misspelled_overlay_section_is_named_under_its_env() {
+    let found = unknown_item_keys(
+        r#"
+[passes.VIP]
+price = 499
+
+[envs.prod.pass.VIP]
+price = 99
+
+[envs.prod.passes.VIP]
+price = 199
+"#,
+    );
+    assert_eq!(
+        found,
+        [UnknownItemKey {
+            table: "envs.prod".into(),
+            key: "pass".into(),
+            valid_on: Vec::new(),
+        }]
+    );
+}
+
+#[test]
+fn a_stray_key_directly_in_an_env_overlay_is_named() {
+    let found = unknown_item_keys(
+        r#"
+[envs.prod]
+pricee = 5
+
+[envs.prod.products.Coins]
+price = 10
+
+[envs.dev]
+for_sale = false
+"#,
+    );
+    let named: Vec<(&str, &str)> = found
+        .iter()
+        .map(|u| (u.table.as_str(), u.key.as_str()))
+        .collect();
+    assert_eq!(named, [("envs.prod", "pricee"), ("envs.dev", "for_sale")]);
+    assert!(found.iter().all(|u| u.valid_on.is_empty()));
+}
+
+#[test]
+fn the_three_overlay_sections_are_not_reported() {
+    assert!(unknown_item_keys(
+        r#"
+[envs.prod.passes.VIP]
+price = 1
+
+[envs.prod.badges.Welcome]
+enabled = false
+
+[envs.prod.products.Coins]
+price = 2
+"#
+    )
+    .is_empty());
+}
+
+/// A misspelled top-level `[env.prod]` is not an overlay at all, so it is the
+/// root-key warning that names it, not the item-key one.
+#[test]
+fn a_misspelled_top_level_env_table_is_named_as_a_root_key() {
+    let content = "[env.prod.passes.VIP]
+price = 99
+";
+    assert_eq!(unknown_root_keys(content), ["env"]);
+    assert!(unknown_item_keys(content).is_empty());
+}
+
+/// The warning is printed on load and never fails it.
+#[test]
+fn a_misspelled_overlay_section_still_loads() {
+    let (_dir, path) = write_config(
+        "[passes.VIP]
+price = 499
+
+[envs.prod.pass.VIP]
+price = 99
+",
+    );
+    let config = Config::load(&path).expect("an unknown key is a warning, not an error");
+    assert_eq!(config.passes["VIP"].price, Some(499));
+}
+
 /// Warned about, never refused: a key from a newer release, in the main file
 /// or an included one, leaves the config loadable.
 #[test]
