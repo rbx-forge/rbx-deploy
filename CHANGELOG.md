@@ -49,6 +49,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The value now goes through the same normalisation as every other command:
   bare, prefixed, or a whole `Cookie` header copied from a browser, it leaves
   with one `.ROBLOSECURITY=` prefix.
+- **Who can play is read from whether the universe is switched on, not
+  from its audience alone.** Activate and deactivate leave the audience as
+  it was, so a universe switched off with Everyone still listed was pulled
+  as `public`, and `visibility = "private"` through the key failed its
+  read-back on every run. A switched-off universe now reads as `private`,
+  or `limited` to playtesters when they are in its audience, since they can
+  still join it. `private` through the key fails, after switching the
+  universe off, when Playtesters remains in the audience, and says how to
+  remove them.
 
 - **`rbx meta sync` refuses `visibility = "public"` before switching on a
   universe whose audience lacks Everyone.** Activate only switches a

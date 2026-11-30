@@ -278,27 +278,16 @@ impl RbxClient {
     /// Cloud field it read used to be the only source, and that one cannot
     /// say "limited". See [`Access`].
     ///
+    /// Who can play comes from two fields of the same answer, `isActive` and
+    /// `audiences`, not from the audience alone: see [`Access::from_state`].
+    /// An inactive universe whose list still says Everyone was pulled as
+    /// "public" before that.
+    ///
     /// `Ok(None)` when Roblox sent no `audiences`, or a value this build does
     /// not know: the setting is then not confirmed, and nothing may be adopted
     /// from it.
     pub async fn get_universe_access(&self) -> Result<Option<Access>> {
-        #[derive(Deserialize)]
-        struct DevelopUniverse {
-            #[serde(default)]
-            audiences: Option<Vec<u8>>,
-        }
-
-        let url = self.legacy_url(&format!("{}/{}", UNIVERSE_LEGACY_PATH, self.universe_id));
-        let response = self.client.get(&url).send().await?;
-        let status = response.status();
-        let body = response.text().await?;
-        if !status.is_success() {
-            return Err(roblox_error(status, &body)
-                .context("reading the universe's audience from develop.roblox.com"));
-        }
-        let parsed: DevelopUniverse = serde_json::from_str(&body)
-            .with_context(|| format!("parsing GET /v1/universes/{}", self.universe_id))?;
-        Ok(parsed.audiences.as_deref().and_then(Access::from_audiences))
+        Ok(self.get_universe_state().await?.access)
     }
 
     /// Set a `limited` audience, the way Creator Hub does: the `audiences`

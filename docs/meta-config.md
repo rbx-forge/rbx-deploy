@@ -224,6 +224,18 @@ Writing:
 
 Activate and deactivate only switch a universe on and off; they never change its audience. `activate` opens the universe to the audience already stored, so it makes it public only when that audience includes Everyone. Measured on 2026-11-30 on a universe whose audience had been narrowed to Editors in the Creator Hub: `activate` answered `504`, and the universe came back switched on but still open to Editors only. So before going `public`, `sync` reads the audience, and refuses before sending anything when Everyone is not in it. Set Audience to Everyone once in the Creator Hub; after that the key switches the universe on and off. The audience list is written only with the cookie, which `rbx` uses for `limited`.
 
+`deactivate` leaves the audience alone the same way: measured the same day, it switched a universe off and its audience read back unchanged. So who can play is read from both fields, by `pull`, `check` and `sync` alike:
+
+| Universe | Audience | Reads as |
+| --- | --- | --- |
+| switched on | includes Everyone | `public` |
+| switched on | Playtesters and/or Friends | `limited`, with those |
+| switched on | Editors only | `private` |
+| switched off | includes Playtesters | `limited`, `["playtesters"]` |
+| switched off | anything else, Everyone included | `private` |
+
+Playtesters can join a switched-off universe, and the Creator Hub stores Limited, Playtesters as one; Friends and Everyone cannot. So `private` through the key switches the universe off, and fails afterwards when Playtesters is still in the audience: the key cannot remove them. Remove them in the Creator Hub, or declare `limited` with `audience = ["playtesters"]` if they should keep access.
+
 Roblox has also answered `504` to an `activate` that worked, so `sync` reads the state back after every switch, whatever the call answered, and a state that does not match is an error rather than a success.
 
 The key route rests on a measurement on a test universe ([#89](https://github.com/rbx-forge/rbx-deploy/issues/89)): with its content questionnaire filed, `activate` took it from private to public and `deactivate` took it back. Without the questionnaire, `activate` answers `403` with a message that reads like a missing scope. Open Cloud's own `PATCH /cloud/v2/universes/<id>` accepts `visibility` in its specification, but answered `200` to `PUBLIC` and changed nothing when tried on 2026-11-30, so it is not used.
