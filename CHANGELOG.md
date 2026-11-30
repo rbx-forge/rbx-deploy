@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading
+
+`rbx meta sync` needs new scopes on its API key:
+
+- `legacy-universe:manage` for `visibility = "public"` and `"private"`. It
+  has no universe target: a key holding it can switch every universe its
+  owner has.
+- `asset:read` and `asset:write` for the experience's own icon and
+  thumbnails, which no longer use the cookie.
+
 ### Added
 
 - **A session cookie that Roblox rotates during a run is followed.** Roblox
@@ -23,56 +33,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **`rbx meta sync` sets `visibility = "public"` and `"private"` with the
-  API key, no longer with the cookie.** It activates or deactivates the
-  universe on `apis.roblox.com/legacy-develop`, which needs
-  `legacy-universe:manage` on the key. That scope has no universe target: it
-  covers every universe the key's owner has. Roblox has answered `504` to an
-  activate that worked, so the state is read back after every switch and a
-  mismatch is an error. `visibility = "limited"` keeps the cookie, because
-  its audience has no key route. Open Cloud's own universe PATCH answers
-  `200` to `visibility` and changes nothing, so it is not used.
+  API key.** It activates or deactivates the universe on
+  `apis.roblox.com/legacy-develop`, then reads the state back, since Roblox
+  has answered `504` to an activate that worked. These calls only switch a
+  universe on and off and never change its audience, so the cookie is used
+  only when the target needs one the key cannot write: going public while
+  the audience lacks Everyone (a universe 0.20.1 made private, or a limited
+  one), or private while Playtesters are listed. With a cookie, `sync`
+  writes the audience as 0.20.1 did and switches with the key; the plan
+  says "key, audience via cookie". Without one, going public is refused
+  before any call, naming the audience, and going private switches off and
+  then names Playtesters; both say a cookie or one Creator Hub change fixes
+  it. A 429 is reported as a rate limit, not a missing scope, and a failed
+  read-back is retried. `visibility = "limited"` keeps the cookie. Open
+  Cloud's own universe PATCH answers `200` to `visibility` and changes
+  nothing, so it is not used.
   ([#89](https://github.com/rbx-forge/rbx-deploy/issues/89))
 - **`rbx meta sync` writes the experience's own icon and thumbnails with the
-  API key, no longer with the cookie.** Roblox documented the route in
-  November 2026: each new image is uploaded as an asset of the experience's
+  API key.** Each new image is uploaded as an asset of the experience's
   owner, then set as the start place's `icon`, or written into its
-  `previews` as one list. The key needs `asset:read` and `asset:write`.
-  Thumbnails on Roblox that the lockfile does not know are kept, after the
-  declared ones. An uploaded image cannot be deleted; a thumbnail taken off
-  the list stays in the owner's inventory.
+  `previews` as one list. An uploaded image cannot be deleted, so each
+  upload is recorded in the lockfile before the call that attaches it, and
+  a run that failed in between reuses it. The thumbnail list is read before
+  anything is uploaded; thumbnails on Roblox that the lockfile does not know
+  are kept after the declared ones, and a list that would exceed ten is
+  refused, naming them. Own media written to a place that is not the start
+  place is refused before any upload. A thumbnail taken off the list stays
+  in the owner's inventory.
 
 ### Fixed
 
+- **A switched-off universe is no longer pulled as `public`.** Who can play
+  is read from whether the universe is switched on as well as from its
+  audience: switched off, it reads as `private`, or `limited` to
+  playtesters when they are in its audience, since they can still join it.
+  `pull`, `check` and `sync` read the audience alone before, so a universe
+  switched off with Everyone still listed showed as public.
+- **The untracked-thumbnail report reads `imageId`.** `sync` compared the
+  lockfile's image ids with the media list's own item ids, which never
+  match, so it reported thumbnails it tracked as unknown.
 - **`rbx import` sends a `--cookie` passed without its `.ROBLOSECURITY=`
   prefix.** Its place listing sent the value as the whole `Cookie` header,
   so a bare value, the form most people paste, reached Roblox under no name.
   The value now goes through the same normalisation as every other command:
   bare, prefixed, or a whole `Cookie` header copied from a browser, it leaves
   with one `.ROBLOSECURITY=` prefix.
-- **Who can play is read from whether the universe is switched on, not
-  from its audience alone.** Activate and deactivate leave the audience as
-  it was, so a universe switched off with Everyone still listed was pulled
-  as `public`, and `visibility = "private"` through the key failed its
-  read-back on every run. A switched-off universe now reads as `private`,
-  or `limited` to playtesters when they are in its audience, since they can
-  still join it. `private` through the key fails, after switching the
-  universe off, when Playtesters remains in the audience, and says how to
-  remove them.
-
-- **`rbx meta sync` refuses `visibility = "public"` before switching on a
-  universe whose audience lacks Everyone.** Activate only switches a
-  universe on, to the audience it already has, and the key cannot change
-  that audience: on a universe narrowed to Editors in the Creator Hub, it
-  answered 504 and left the universe switched on for Editors only. `sync`
-  now reads the audience first, names it, and sends nothing; the error
-  after a switch names the audience too, instead of blaming a `limited`
-  setting `rbx` may never have written.
-
 - **An editor no longer offers `store_page` and `regional_pricing` as
   completions.** The `rbxshop.toml` schema lists them since 0.20.1 so that it
   can reject them, and taplo took the listing as a suggestion. They are now
   hidden from completion and still flagged when written. The `store_page`
   advice also reads right on a game pass, not only on a developer product.
+- **Schema descriptions keep code blocks fenced with tildes.** A `~~~`
+  fence was not recognised when description lines were joined for an
+  editor's hover text, and a fence now closes only on the same character, at
+  least as long.
 
 ## [0.20.1] - 2026-11-30
 
