@@ -4,6 +4,7 @@ pub mod home;
 pub mod legacy;
 pub mod media;
 pub mod models;
+pub mod place_media;
 pub mod places;
 pub mod universe;
 
@@ -20,11 +21,6 @@ pub(crate) const LEGACY_HOST: &str = "https://develop.roblox.com";
 /// Where "is this session still good" is asked, once, before the first
 /// cookie-authenticated write. See `rbx_core::session`.
 pub(crate) const USERS_HOST: &str = "https://users.roblox.com";
-
-/// Where the Creator Hub uploads an experience's own icon and thumbnails.
-/// Cookie and CSRF, like `develop.roblox.com`, and never in Roblox's OpenAPI
-/// document.
-const PUBLISH_HOST: &str = "https://publish.roblox.com";
 
 /// Public reads of an experience's own media list. No credential.
 const GAMES_HOST: &str = "https://games.roblox.com";
@@ -80,12 +76,11 @@ pub struct RbxClient {
     /// the check is that it is a separate question with a separate answer.
     users_base: ApiBase,
 
-    /// `publish.roblox.com`, `games.roblox.com` and
-    /// `gameinternationalization.roblox.com`: the experience's own media,
-    /// written, listed, and told apart from its translations. Separate bases
-    /// for the reason `users_base` is one: separate services, each mocked on
-    /// its own so a test cannot have one answered by another's mock.
-    publish: ApiBase,
+    /// `games.roblox.com` and `gameinternationalization.roblox.com`: the
+    /// experience's own media listed, and told apart from its translations.
+    /// Separate bases for the reason `users_base` is one: separate services,
+    /// each mocked on its own so a test cannot have one answered by another's
+    /// mock.
     games: ApiBase,
     intl: ApiBase,
 }
@@ -111,24 +106,16 @@ impl RbxClient {
             base: ApiBase::default(),
             legacy_base: ApiBase::new(LEGACY_HOST),
             users_base: ApiBase::new(USERS_HOST),
-            publish: ApiBase::new(PUBLISH_HOST),
             games: ApiBase::new(GAMES_HOST),
             intl: ApiBase::new(INTL_HOST),
         }
     }
 
-    /// Point `publish`, `games` and `gameinternationalization` at a mock.
-    /// Tests only, for the same reason as `RbxClient::with_base_url`. One
-    /// setter for three hosts because no test of the media sets mocks one of
-    /// them without the others.
+    /// Point `games` and `gameinternationalization` at a mock. Tests only,
+    /// for the same reason as `RbxClient::with_base_url`. One setter for both
+    /// hosts because no test of the media mocks one without the other.
     #[cfg(test)]
-    pub fn with_media_hosts(
-        mut self,
-        publish: impl Into<String>,
-        games: impl Into<String>,
-        intl: impl Into<String>,
-    ) -> Self {
-        self.publish = ApiBase::new(publish);
+    pub fn with_media_hosts(mut self, games: impl Into<String>, intl: impl Into<String>) -> Self {
         self.games = ApiBase::new(games);
         self.intl = ApiBase::new(intl);
         self

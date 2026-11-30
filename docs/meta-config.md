@@ -174,7 +174,7 @@ The most complete public example is [Phoenix-CLI's `ConfigToFile.luau`](https://
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `icon` | path | | PNG icon |
+| `icon` | path | | Square PNG icon |
 | `thumbnails` | path[] | `[]` | Up to 10 PNGs, in display order |
 | `home_thumbnails` | path[] | `[]` | Up to 5 PNGs for the Home Page. See [below](#home-page-thumbnails) |
 | `dir` | path | | Where `pull --accept-remote` saves downloaded media |
@@ -188,7 +188,9 @@ Images are matched by content: renaming or reordering files uploads nothing.
 | | `language_code` unset | `language_code = "fr_fr"` |
 | --- | --- | --- |
 | Writes | the experience's own icon and thumbnails | that language's translation, shown to its players instead |
-| Credential | cookie | API key |
+| Credential | API key, `asset:read` and `asset:write` | API key |
+
+The experience's own icon and thumbnails are the start place's `icon` and `previews` (the `place_id` of the env). `sync` uploads each new image as an asset of the experience's owner, user or group, then sets the icon or writes the whole thumbnail list in one call. Roblox cannot delete an uploaded image: a thumbnail taken off the list stays in the owner's inventory, as it does from the Creator Hub. Players see a new image once moderation approves it.
 
 The source language cannot be a `language_code`; `sync` refuses it. A translation for a locale the Creator Hub does not list (`en_us`, typically) cannot be removed there, yet is still served in place of the own thumbnails. Delete it with `rbx probe` and a key holding `legacy-universe:manage`:
 
@@ -197,7 +199,7 @@ GET    https://gameinternationalization.roblox.com/v1/game-thumbnails/games/<uni
 DELETE /legacy-game-internationalization/v1/game-thumbnails/games/<universe>/language-codes/en_us/images/<id>
 ```
 
-`sync` reports thumbnails on Roblox that the lockfile does not know (left by an interrupted sync) and never deletes them.
+`sync` reports thumbnails on Roblox that the lockfile does not know (left by an interrupted sync, or added in the Creator Hub) and never deletes them. For the own set, which is written as one list, it keeps them after the declared ones.
 
 ### Home Page thumbnails
 
@@ -251,7 +253,6 @@ The API key cannot write these, so a `sync` whose plan touches one needs a cooki
 | `game.avatar.*`, `game.engine_avatar_settings` | [Avatar settings](https://devforum.roblox.com/t/experience-avatar-settings-cant-be-kept-consistent-across-environments-or-managed-in-automated-deployments/4892110) |
 | `game.paid_access` | [Paid access](https://devforum.roblox.com/t/paid-access-settings-cant-be-kept-consistent-across-environments-or-managed-in-automated-deployments/4892088) |
 | `game.permissions` | [Third-party sales and teleports](https://devforum.roblox.com/t/third-party-sales-and-teleport-permissions-cant-be-managed-in-automated-deployments/4892096) |
-| `media.icon`, `media.thumbnails` (own media) | [Experience icons](https://devforum.roblox.com/t/add-open-cloud-support-for-updating-experience-icons/4529017) |
 
 To feed the cookie from [Lune](https://lune-org.github.io/) instead of letting `rbx` read Studio:
 

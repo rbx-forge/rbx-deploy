@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RBX_COOKIE` will expire and has to be replaced, while one read from Roblox
   Studio is renewed by Studio. The value is never printed, logged or written
   anywhere, Studio's credential store included.
+- **`rbx meta sync` writes the experience's own icon and thumbnails with the
+  API key, no longer with the cookie.** Roblox documented the route in
+  November 2026: each new image is uploaded as an asset of the experience's
+  owner, then set as the start place's `icon`, or written into its
+  `previews` as one list. The key needs `asset:read` and `asset:write`.
+  Thumbnails on Roblox that the lockfile does not know are kept, after the
+  declared ones. An uploaded image cannot be deleted; a thumbnail taken off
+  the list stays in the owner's inventory.
 
 ### Fixed
 

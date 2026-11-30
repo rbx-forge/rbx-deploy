@@ -201,3 +201,49 @@ fn every_documented_name_maps_to_its_write_integer() {
         );
     }
 }
+
+/// Roblox may rotate the cookie on any answer. The next request of the run
+/// sends the new value, not the one the client was built with.
+///
+/// Moved here from the own-media tests when the experience's icon and
+/// thumbnails left the cookie: the legacy place routes are cookie calls that
+/// remain.
+#[tokio::test]
+async fn a_rotated_cookie_is_sent_by_the_next_request() {
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const PLACE: u64 = 109876543210987;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/v2/places/{PLACE}")))
+        .and(header("cookie", ".ROBLOSECURITY=before-rotation"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "id": PLACE }))
+                .append_header(
+                    "set-cookie",
+                    ".ROBLOSECURITY=after-rotation; path=/; HttpOnly",
+                ),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("/v2/places/{PLACE}")))
+        .and(header("cookie", ".ROBLOSECURITY=after-rotation"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // What cookie resolution does for a run; no other test here holds one.
+    rbx_core::cookie::hold("before-rotation", rbx_core::cookie::CookieSource::Explicit);
+    let client = RbxClient::new(None, Some("before-rotation".into()), 1, PLACE, false, None)
+        .with_legacy_base_url(server.uri());
+    client.get_place_legacy().await.unwrap();
+    client
+        .patch_place_legacy(serde_json::json!({ "allowCopying": false }))
+        .await
+        .unwrap();
+}
