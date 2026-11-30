@@ -293,6 +293,9 @@ async fn run_with(
         cookie = resolve_cookie();
     }
     let writes_with_cookie = pending.iter().any(|p| p.plan.needs_cookie());
+    if writes_with_cookie && cookie.is_none() && ctx.cookie_refused() {
+        bail!(rbx_core::session::EMPTY_COOKIE);
+    }
     if writes_with_cookie && cookie.is_none() {
         bail!(
             "Cannot apply legacy / cookie-only fields (server_fill / allow_copying / \
@@ -311,6 +314,16 @@ async fn run_with(
             if let (Some(Access::Public), Some(audiences)) =
                 (&p.plan.visibility_change, &p.plan.visibility_audience)
             {
+                if ctx.cookie_refused() {
+                    bail!(
+                        "env {}: going public needs the audience changed, and it is {}: no \
+                         Everyone. The API key cannot change an audience, so nothing was \
+                         sent.\n  {}",
+                        p.env,
+                        audience_names(audiences),
+                        rbx_core::session::EMPTY_COOKIE
+                    );
+                }
                 bail!(
                     "env {}: going public needs the audience changed, and it is {}: no \
                      Everyone. The API key cannot change an audience, and there is no cookie, so \

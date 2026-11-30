@@ -30,6 +30,12 @@ impl<'a> MetaCtx<'a> {
         self.global.resolve_cookie()
     }
 
+    /// Whether `--cookie` / `RBX_COOKIE` is set empty, the explicit "no
+    /// cookie", so a refusal can say so rather than suggest Studio.
+    pub fn cookie_refused(&self) -> bool {
+        self.global.cookie_refused()
+    }
+
     /// Path to rbxplace.toml (only consulted when --env is passed).
     pub fn places_path(&self) -> &std::path::Path {
         &self.global.places

@@ -87,7 +87,8 @@ pub(crate) async fn run_with(
     // Explicit only, deliberately: the place listing below never auto-detects,
     // which `docs/cookie.md` states as a rule of this command. The domains it
     // runs afterwards are ordinary invocations and resolve the usual way.
-    let cookie = global.cookie.clone();
+    // An empty `RBX_COOKIE=` is "no cookie" here too, not a value to send.
+    let cookie = global.cookie.clone().filter(|_| !global.cookie_refused());
     // Held as the run's cookie, so a value Roblox rotates during the listing
     // is the one the domains send afterwards (`rbx_core::cookie`).
     if let Some(c) = &cookie {

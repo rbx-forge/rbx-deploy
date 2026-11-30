@@ -37,8 +37,7 @@ pub async fn run(
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "icon.png".to_string());
 
-    let cookie = global.resolve_cookie();
-    let client = RbxClient::new(cookie);
+    let client = RbxClient::for_flags(global);
 
     // #63: creating a group costs 100 Robux and cannot be undone. Finding out
     // from Roblox that the session died is a worse place to find out than

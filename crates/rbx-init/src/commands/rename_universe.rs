@@ -6,7 +6,7 @@ use rbx_core::confirm::confirm_always;
 use rbx_core::GlobalFlags;
 
 pub async fn run(global: &GlobalFlags, universe: u64, name: &str, yes: bool) -> Result<()> {
-    let client = RbxClient::new(global.resolve_cookie());
+    let client = RbxClient::for_flags(global);
 
     // #63: the read below (root place) answers for any universe with no
     // session at all, so it is no proof the rename that follows will be

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`RBX_COOKIE=` (or `--cookie ""`) is no cookie.** Built on rbx-core 0.5.2: an empty or blank value is never sent as a `.ROBLOSECURITY=` header with no value, and it still keeps a signed-in Studio out, as documented. `rbx import` read it for its place listing without that check. A command that needs a cookie (`rbx meta sync` writing cookie-only fields, `rbx init`) now says the value is empty instead of suggesting to sign in to Studio.
+
 ## [0.21.0] - 2026-11-30
 
 ### Upgrading

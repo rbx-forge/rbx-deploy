@@ -35,8 +35,7 @@ pub async fn run(
         yes,
     )?;
 
-    let cookie = global.resolve_cookie();
-    let client = RbxClient::new(cookie);
+    let client = RbxClient::for_flags(global);
 
     // #63: this run creates a place and may then rename it. A session that
     // dies between the two leaves a place named after nothing. Checked ahead
