@@ -21,6 +21,35 @@
 //! toward `public` the state is read first, and an audience without Everyone
 //! is refused before anything is sent.
 //!
+//! `deactivate` leaves the audience alone the same way. Measured the same day
+//! on the same universe: from active with `[Editors]`, it answered 200 and the
+//! universe read back inactive with `[Editors]`, steady over three reads in
+//! nine seconds.
+//!
+//! # Who can play is two fields
+//!
+//! Since neither call touches the audience, a universe can be inactive with
+//! `[Everyone]`, or active with `[Editors]`, and neither is public. Who can
+//! play is read from both `isActive` and `audiences`, in
+//! [`Access::from_state`], for the read-back here and for every read of the
+//! live setting (`pull`, `init`, `check`, `sync`):
+//!
+//! - active: the list decides (Everyone public, the bare subset limited,
+//!   Editors alone private);
+//! - inactive: private, unless Playtesters is in the list, which reads as
+//!   limited to playtesters.
+//!
+//! **The Playtesters exception is not a corner case to simplify away.**
+//! Playtesters can join an inactive universe, which is what the setting is
+//! for, and the Creator Hub stores Limited ⟩ Playtesters as an inactive
+//! universe. Read as "inactive is private", a synced `limited =
+//! ["playtesters"]` would come back as private and drift on every run.
+//!
+//! So `private` through the key is a deactivate, then a read-back of an
+//! inactive universe with no Playtesters. When Playtesters is in the list,
+//! the universe is still switched off (the safe half is done) and the run
+//! fails, saying that the key cannot clear the audience and how to.
+//!
 //! The scope has no universe target. A key holding it can switch every
 //! universe its owner has, which is still far less than the cookie it
 //! replaces, a credential for the whole account.
@@ -72,7 +101,7 @@ pub struct UniverseState {
 
 impl UniverseState {
     fn matches(&self, target: &Access) -> bool {
-        self.is_active == target.is_active() && self.access.as_ref() == Some(target)
+        self.access.as_ref() == Some(target)
     }
 
     /// Whether Everyone is among the audiences, which is what `activate`
@@ -183,6 +212,28 @@ impl RbxClient {
         let unsure = !status.is_success();
 
         let state = self.wait_for_access(target).await?;
+        // Switched off, and still open to playtesters: the key cannot remove
+        // them. The deactivate stays done, which is the half that matters.
+        if *target == Access::Private
+            && !state.is_active
+            && matches!(state.access, Some(Access::Limited(_)))
+        {
+            bail!(
+                "Universe {} is switched off, but its audience ({}) includes Playtesters, who \
+                 can still join an inactive universe, so it reads as {}, not private. The API \
+                 key cannot change an audience.\n  \
+                 Remove Playtesters under Audience in the Creator Hub. Or, if they should keep \
+                 access, declare `visibility = \"limited\"` with `audience = [\"playtesters\"]`, \
+                 which is what the universe now is (that route uses the cookie).",
+                self.universe_id,
+                state.audience_names(),
+                state
+                    .access
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .unwrap_or_default()
+            );
+        }
         if !state.matches(target) {
             let answered = if unsure {
                 format!("answered {status}")
@@ -284,7 +335,10 @@ impl RbxClient {
             );
         };
         // An absent list stays unknown rather than reading as private.
-        let access = parsed.audiences.as_deref().and_then(Access::from_audiences);
+        let access = parsed
+            .audiences
+            .as_deref()
+            .and_then(|audiences| Access::from_state(is_active, audiences));
         Ok(UniverseState {
             is_active,
             access,

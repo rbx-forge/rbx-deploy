@@ -258,7 +258,9 @@ impl Access {
         }
     }
 
-    /// Parse the `audiences` list Roblox returns.
+    /// Parse the `audiences` list Roblox returns, as if the universe were
+    /// active. Who can play also depends on whether it is: read it through
+    /// [`Access::from_state`].
     ///
     /// `None` for a value this build does not know, rather than dropping it:
     /// a fifth audience that got ignored here would make a pull write a
@@ -285,6 +287,39 @@ impl Access {
             Access::Private
         } else {
             Access::Limited(set)
+        })
+    }
+
+    /// Who can play, from both fields Roblox stores: whether the universe is
+    /// switched on, and its `audiences` list.
+    ///
+    /// **The audience alone does not say it.** Measured on 2026-11-30:
+    /// activate and deactivate switch a universe on and off and leave
+    /// `audiences` as it was, so a universe can be inactive with `[Everyone]`
+    /// (nobody but editors can join) or active with `[Editors]` (still not
+    /// public). Reading the list alone pulled the first as "public".
+    ///
+    /// - **Active**: the list decides. Everyone is public, the bare subset is
+    ///   limited, Editors alone is private.
+    /// - **Inactive**: private, **unless Playtesters is in the list**, which is
+    ///   then limited to playtesters. Playtesters can join an inactive
+    ///   universe; that is the whole point of the setting, and Creator Hub
+    ///   stores Limited ⟩ Playtesters as an inactive universe (see
+    ///   [`Access::is_active`]). Friends and Everyone cannot join one, so they
+    ///   are dropped. Do not simplify this to "inactive is private": a synced
+    ///   `limited = ["playtesters"]` would then read back as private and drift
+    ///   forever.
+    ///
+    /// `None` for an audience value this build does not know.
+    pub fn from_state(is_active: bool, audiences: &[u8]) -> Option<Self> {
+        let access = Self::from_audiences(audiences)?;
+        if is_active {
+            return Some(access);
+        }
+        Some(if audiences.contains(&AUDIENCE_PLAYTESTERS) {
+            Access::Limited(BTreeSet::from([Audience::Playtesters]))
+        } else {
+            Access::Private
         })
     }
 

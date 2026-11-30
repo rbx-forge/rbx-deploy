@@ -128,7 +128,7 @@ async fn a_504_that_did_not_switch_is_an_error() {
         .to_string();
 
     assert!(error.contains("504"), "{error}");
-    assert!(error.contains("public, inactive"), "{error}");
+    assert!(error.contains("private, inactive"), "{error}");
 }
 
 /// A replica that lags behind the switch: the first read still has the old
@@ -163,14 +163,30 @@ async fn the_read_back_waits_for_a_slow_replica() {
     assert_eq!(reads, 3);
 }
 
-/// Deactivating a universe limited to friends switches it off, and the
-/// audience stays. Reporting that as private would be a lie the next `pull`
-/// contradicts, so it is an error that says what is left.
+/// The case that made the model change: deactivate leaves the audience
+/// alone (measured 2026-11-30), so a public universe comes back inactive
+/// with `[Everyone]` still listed. Nobody but editors can join it: that is
+/// private, and the switch succeeded.
 #[tokio::test]
-async fn an_audience_the_switch_left_behind_is_an_error() {
+async fn deactivating_a_public_universe_reads_back_private() {
     let server = MockServer::start().await;
     switch_answers(&server, "deactivate", 200).await;
-    state_reads(&server, false, &[1, 3]).await;
+    state_reads(&server, false, &[4]).await;
+
+    client(&server)
+        .set_universe_access(&Access::Private)
+        .await
+        .unwrap();
+}
+
+/// Playtesters can join an inactive universe, so one left in the audience
+/// keeps it limited. The switch-off stays done; the run fails, says the key
+/// cannot clear the audience, and gives both ways out.
+#[tokio::test]
+async fn playtesters_left_in_the_audience_are_an_error_after_deactivating() {
+    let server = MockServer::start().await;
+    switch_answers(&server, "deactivate", 200).await;
+    state_reads(&server, false, &[1, 2]).await;
 
     let error = client(&server)
         .set_universe_access(&Access::Private)
@@ -178,8 +194,59 @@ async fn an_audience_the_switch_left_behind_is_an_error() {
         .unwrap_err()
         .to_string();
 
-    assert!(error.contains("limited (friends)"), "{error}");
+    assert!(error.contains("Playtesters"), "{error}");
+    assert!(error.contains("limited (playtesters)"), "{error}");
+    assert!(error.contains("cannot change an audience"), "{error}");
     assert!(error.contains("Creator Hub"), "{error}");
+    assert!(error.contains("visibility = \"limited\""), "{error}");
+    assert_eq!(
+        paths(&server).await[0],
+        format!("POST {}", switch_path("deactivate")),
+        "the deactivate is sent: switching off is the half that matters"
+    );
+}
+
+/// Who can play, read from both fields, through the read `pull`, `init`,
+/// `check` and `sync` use.
+#[tokio::test]
+async fn who_can_play_is_read_from_both_fields() {
+    let cases: [(bool, &[u8], Access); 7] = [
+        // Inactive: private whatever the list says, except Playtesters.
+        (false, &[4], Access::Private),
+        (false, &[1, 3], Access::Private),
+        (false, &[1], Access::Private),
+        (
+            false,
+            &[2, 3],
+            Access::Limited([Audience::Playtesters].into()),
+        ),
+        // Active: the list decides.
+        (true, &[1], Access::Private),
+        (true, &[4], Access::Public),
+        (
+            true,
+            &[1, 2, 3],
+            Access::Limited([Audience::Playtesters, Audience::Friends].into()),
+        ),
+    ];
+    for (active, audiences, expected) in cases {
+        let server = MockServer::start().await;
+        state_reads(&server, active, audiences).await;
+        let read = client(&server).get_universe_access().await.unwrap();
+        assert_eq!(
+            read,
+            Some(expected),
+            "isActive {active}, audiences {audiences:?}"
+        );
+    }
+}
+
+/// A value this build does not know is not coerced into a setting.
+#[tokio::test]
+async fn an_unknown_audience_is_not_confirmed() {
+    let server = MockServer::start().await;
+    state_reads(&server, false, &[9]).await;
+    assert_eq!(client(&server).get_universe_access().await.unwrap(), None);
 }
 
 /// A 403 on activate is either the scope or the questionnaire, and Roblox's
