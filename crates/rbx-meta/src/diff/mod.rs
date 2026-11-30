@@ -49,9 +49,10 @@ impl SyncPlan {
 
     /// Whether applying this plan sends anything the cookie authenticates.
     ///
-    /// The cookie-only pieces of a sync: the two legacy patches, the
-    /// visibility flip, beta mode, and media written to the experience's own
-    /// set. Everything else goes to Open Cloud with the API key.
+    /// The cookie-only pieces of a sync: the two legacy patches, a `limited`
+    /// audience, beta mode, and media written to the experience's own set.
+    /// Everything else goes out with the API key, `public` and `private`
+    /// included (see `crate::api::activation`).
     ///
     /// A method rather than the expression it replaced in `sync::run`, because
     /// it is now asked twice (once to refuse early, once inside `apply_plan`
@@ -60,7 +61,7 @@ impl SyncPlan {
     pub fn needs_cookie(&self) -> bool {
         self.place_legacy_patch.is_some()
             || self.universe_legacy_patch.is_some()
-            || self.visibility_change.is_some()
+            || matches!(self.visibility_change, Some(Access::Limited(_)))
             || self.beta_mode_change.is_some()
             || self.media_needs_cookie
     }

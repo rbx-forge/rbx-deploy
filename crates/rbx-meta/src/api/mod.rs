@@ -1,3 +1,4 @@
+pub mod activation;
 pub mod experience_releases;
 pub mod home;
 pub mod legacy;
@@ -63,10 +64,12 @@ pub struct RbxClient {
     /// that way "until a test needs them". A test needs them: the visibility
     /// ordering in `sync` (activate before every other call when going public,
     /// deactivate after them all when going private, because Roblox rejects
-    /// `privateServerPriceRobux > 0` on a private universe) runs entirely
-    /// through `activate_universe` / `deactivate_universe` and was therefore
-    /// unreachable from any test. The decision is covered in `diff`; the order
-    /// was not covered anywhere.
+    /// `privateServerPriceRobux > 0` on a private universe) runs through
+    /// activate and deactivate, and was therefore unreachable from any test.
+    /// The decision is covered in `diff`; the order was not covered anywhere.
+    /// Public and private now switch through the key on `apis.roblox.com`,
+    /// and this base serves the anonymous read-back that follows them (see
+    /// `api::activation`).
     legacy_base: ApiBase,
 
     /// Where `users.roblox.com` lives, for the session check alone.

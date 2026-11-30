@@ -590,7 +590,7 @@
           ]
         },
         "visibility": {
-          "description": "Who can play: \"public\", \"limited\" or \"private\". Write requires cookie.",
+          "description": "Who can play: \"public\", \"limited\" or \"private\". \"public\" and \"private\" are written with the API key (`legacy-universe:manage`); \"limited\" requires cookie.",
           "anyOf": [
             {
               "$ref": "#/definitions/Visibility"

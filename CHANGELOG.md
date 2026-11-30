@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`rbx meta sync` sets `visibility = "public"` and `"private"` with the
+  API key, no longer with the cookie.** It activates or deactivates the
+  universe on `apis.roblox.com/legacy-develop`, which needs
+  `legacy-universe:manage` on the key. That scope has no universe target: it
+  covers every universe the key's owner has. Roblox has answered `504` to an
+  activate that worked, so the state is read back after every switch and a
+  mismatch is an error. `visibility = "limited"` keeps the cookie, because
+  its audience has no key route. Open Cloud's own universe PATCH answers
+  `200` to `visibility` and changes nothing, so it is not used.
+  ([#89](https://github.com/rbx-forge/rbx-deploy/issues/89))
+
 ### Fixed
 
 - **An editor no longer offers `store_page` and `regional_pricing` as
