@@ -165,8 +165,22 @@ fn item_tables<'a>(
     }
 }
 
-/// A key in a `[passes.*]`, `[products.*]` or `[badges.*]` table, or in one
-/// of their `[envs.<name>.*]` overlays, that this build reads nothing from.
+/// The top-level tables that belong to no resource: settings for the file as a
+/// whole. A key inside one is reported by [`unknown_item_keys`] like an item
+/// key, because ignoring it is just as silent.
+const SETTING_TABLES: &[&str] = &[
+    "experience",
+    "owner",
+    "codegen",
+    "icons",
+    "gifts",
+    "settings",
+    "include",
+];
+
+/// A key in a `[passes.*]`, `[products.*]` or `[badges.*]` table, in one of
+/// their `[envs.<name>.*]` overlays, or in a plain table such as `[settings]`,
+/// that this build reads nothing from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnknownItemKey {
     /// The table as the file spells it: `passes.VIP`, `envs.prod.products.Coins`.
@@ -177,8 +191,8 @@ pub struct UnknownItemKey {
     pub valid_on: Vec<ResourceKind>,
 }
 
-/// Every key an item table in `content` sets that the config structs do not
-/// read, in file order.
+/// Every key an item table, or one of the plain tables (`SETTING_TABLES`),
+/// sets in `content` that the config structs do not read, in file order.
 ///
 /// Read through `serde_ignored`, so what counts as known is whatever the
 /// structs deserialize, with no list beside them to fall out of step. Keys
@@ -206,6 +220,21 @@ pub fn unknown_item_keys(content: &str) -> Vec<UnknownItemKey> {
 
     let mut found = Vec::new();
     for segments in ignored {
+        // A key in one of the plain tables (`[settings]`, `[codegen]`, ...) is
+        // reported under its table, with no kind to hint at: these tables
+        // belong to no resource, so a misspelled `default_trail` has nowhere
+        // else it could be valid.
+        if let [section, _, ..] = segments.as_slice() {
+            if SETTING_TABLES.contains(&section.as_str()) {
+                let (key, table) = segments.split_last().expect("two segments at least");
+                found.push(UnknownItemKey {
+                    table: table.join("."),
+                    key: key.clone(),
+                    valid_on: Vec::new(),
+                });
+                continue;
+            }
+        }
         let (table, kind, key) = match segments.as_slice() {
             [kind, item, key] => (format!("{kind}.{item}"), kind, key),
             [envs, env, kind, item, key] if envs == "envs" => {
@@ -317,8 +346,8 @@ pub fn item_keys(kind: ResourceKind) -> Vec<String> {
     }
 }
 
-/// Name unrecognised item keys on stderr, with the kind they belong to when
-/// they belong to another. Never fails the command: like a root key, an item
+/// Name unrecognised item and settings keys on stderr, with the kind they
+/// belong to when they belong to another. Never fails the command: like a root key, an item
 /// key from a newer release has to leave the file loadable.
 fn warn_unknown_item_keys(path: &Path, content: &str) {
     let unknown = unknown_item_keys(content);
@@ -327,7 +356,7 @@ fn warn_unknown_item_keys(path: &Path, content: &str) {
     }
 
     eprintln!(
-        "{} {}: {} unrecognised key{} in item tables, ignored by rbx {}:\n",
+        "{} {}: {} unrecognised key{} in tables, ignored by rbx {}:\n",
         "warning:".yellow().bold(),
         path.display(),
         unknown.len(),
