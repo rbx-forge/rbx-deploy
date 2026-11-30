@@ -38,6 +38,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`rbx meta sync` refuses `visibility = "public"` before switching on a
+  universe whose audience lacks Everyone.** Activate only switches a
+  universe on, to the audience it already has, and the key cannot change
+  that audience: on a universe narrowed to Editors in the Creator Hub, it
+  answered 504 and left the universe switched on for Editors only. `sync`
+  now reads the audience first, names it, and sends nothing; the error
+  after a switch names the audience too, instead of blaming a `limited`
+  setting `rbx` may never have written.
+
 - **An editor no longer offers `store_page` and `regional_pricing` as
   completions.** The `rbxshop.toml` schema lists them since 0.20.1 so that it
   can reject them, and taplo took the listing as a suggestion. They are now
