@@ -71,9 +71,11 @@ async fn public_activates_with_the_key_then_reads_the_state_back() {
         .await
         .unwrap();
 
+    // Read first (the audience check), then switch, then read back.
     assert_eq!(
         paths(&server).await,
         vec![
+            format!("GET {}", state_path()),
             format!("POST {}", switch_path("activate")),
             format!("GET {}", state_path())
         ]
@@ -117,7 +119,7 @@ async fn a_504_that_did_switch_is_a_success() {
 async fn a_504_that_did_not_switch_is_an_error() {
     let server = MockServer::start().await;
     switch_answers(&server, "activate", 504).await;
-    state_reads(&server, false, &[1]).await;
+    state_reads(&server, false, &[4]).await;
 
     let error = client(&server)
         .set_universe_access(&Access::Public)
@@ -126,7 +128,7 @@ async fn a_504_that_did_not_switch_is_an_error() {
         .to_string();
 
     assert!(error.contains("504"), "{error}");
-    assert!(error.contains("private, inactive"), "{error}");
+    assert!(error.contains("public, inactive"), "{error}");
 }
 
 /// A replica that lags behind the switch: the first read still has the old
@@ -140,7 +142,7 @@ async fn the_read_back_waits_for_a_slow_replica() {
         .and(path(state_path()))
         .respond_with(
             ResponseTemplate::new(200)
-                .set_body_json(json!({ "isActive": false, "audiences": [1] })),
+                .set_body_json(json!({ "isActive": false, "audiences": [4] })),
         )
         .up_to_n_times(2)
         .with_priority(1)
@@ -197,7 +199,69 @@ async fn a_refused_activate_names_the_scope_and_the_questionnaire() {
 
     assert!(chain.contains("legacy-universe:manage"), "{chain}");
     assert!(chain.contains("questionnaire"), "{chain}");
-    assert_eq!(paths(&server).await.len(), 1, "no read-back after a 4xx");
+    assert_eq!(
+        paths(&server).await,
+        vec![
+            format!("GET {}", state_path()),
+            format!("POST {}", switch_path("activate"))
+        ],
+        "the audience check, the refused call, and no read-back after a 4xx"
+    );
+}
+
+/// Measured on 2026-11-30: a universe whose audience was narrowed to Editors
+/// in the Creator Hub answered `activate` with 504 and came back active and
+/// still not public. The key cannot change the audience, so this is refused
+/// before anything is sent, naming the audience and the way out.
+#[tokio::test]
+async fn an_audience_without_everyone_is_refused_before_activating() {
+    let server = MockServer::start().await;
+    switch_answers(&server, "activate", 504).await;
+    state_reads(&server, false, &[1]).await;
+
+    let error = client(&server)
+        .set_universe_access(&Access::Public)
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(error.contains("Editors"), "{error}");
+    assert!(error.contains("does not include Everyone"), "{error}");
+    assert!(error.contains("Creator Hub"), "{error}");
+    assert!(error.contains("nothing was sent"), "{error}");
+    assert_eq!(
+        paths(&server).await,
+        vec![format!("GET {}", state_path())],
+        "activate must not be called"
+    );
+}
+
+/// If the audience changes between the check and the switch, the read-back
+/// still says what is wrong in the same terms.
+#[tokio::test]
+async fn a_read_back_without_everyone_names_the_audience() {
+    let server = MockServer::start().await;
+    switch_answers(&server, "activate", 504).await;
+    Mock::given(method("GET"))
+        .and(path(state_path()))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "isActive": false, "audiences": [4] })),
+        )
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    state_reads(&server, true, &[1, 2]).await;
+
+    let error = client(&server)
+        .set_universe_access(&Access::Public)
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(error.contains("Editors, Playtesters"), "{error}");
+    assert!(error.contains("does not include Everyone"), "{error}");
 }
 
 #[tokio::test]

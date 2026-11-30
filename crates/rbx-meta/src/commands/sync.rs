@@ -1796,11 +1796,13 @@ mod ordering_tests {
         )
         .await;
 
-        // Each direction is a pair: the switch with the key, and the
-        // anonymous read-back. No audience PATCH: that is `limited` only.
+        // Each direction is the switch with the key and the anonymous
+        // read-back; going public reads the audience first too. No audience
+        // PATCH: that is `limited` only.
         let read_back = format!("/v1/universes/{UNIVERSE}");
-        assert_eq!(position(&public, "/activate"), 0, "{public:?}");
-        assert!(public[1].ends_with(&read_back), "{public:?}");
+        assert!(public[0].ends_with(&read_back), "{public:?}");
+        assert_eq!(position(&public, "/activate"), 1, "{public:?}");
+        assert!(public[2].ends_with(&read_back), "{public:?}");
         assert_eq!(
             position(&private, "/deactivate"),
             private.len() - 2,

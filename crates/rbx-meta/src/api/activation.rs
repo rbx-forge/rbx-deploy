@@ -12,6 +12,15 @@
 //! is read back afterwards, whatever the call answered, and a state that does
 //! not match is an error.
 //!
+//! **They switch a universe on and off, and nothing else.** Measured on
+//! 2026-11-30 on a group universe whose audience had been narrowed to Editors
+//! in the Creator Hub: `activate` answered 504, and the universe read back
+//! active with `audiences` still `[Editors]`, so not public, the same a minute
+//! later. The #89 universe went public only because its audience already
+//! included Everyone. The audience list has no key route, so before activating
+//! toward `public` the state is read first, and an audience without Everyone
+//! is refused before anything is sent.
+//!
 //! The scope has no universe target. A key holding it can switch every
 //! universe its owner has, which is still far less than the cookie it
 //! replaces, a credential for the whole account.
@@ -57,13 +66,42 @@ pub struct UniverseState {
     /// `None` when Roblox sent no `audiences`, or one this build does not
     /// know.
     pub access: Option<Access>,
+    /// The `audiences` values as read, for naming them in an error.
+    pub audiences: Vec<u8>,
 }
 
 impl UniverseState {
     fn matches(&self, target: &Access) -> bool {
         self.is_active == target.is_active() && self.access.as_ref() == Some(target)
     }
+
+    /// Whether Everyone is among the audiences, which is what `activate`
+    /// needs to make the universe public.
+    fn includes_everyone(&self) -> bool {
+        self.audiences.contains(&AUDIENCE_EVERYONE)
+    }
+
+    /// The audiences, as the Creator Hub names them.
+    fn audience_names(&self) -> String {
+        if self.audiences.is_empty() {
+            return "none".to_string();
+        }
+        self.audiences
+            .iter()
+            .map(|a| match a {
+                1 => "Editors".to_string(),
+                2 => "Playtesters".to_string(),
+                3 => "Friends (Community Members on a group experience)".to_string(),
+                4 => "Everyone".to_string(),
+                other => format!("unknown ({other})"),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
 }
+
+/// `Public = 4` in the `audiences` list: see `crate::config::Access`.
+const AUDIENCE_EVERYONE: u8 = 4;
 
 impl std::fmt::Display for UniverseState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -105,6 +143,26 @@ impl RbxClient {
             ("deactivate", self.api_url(&path))
         };
 
+        // Activate only switches the universe on: it opens it to the audience
+        // already stored. Without Everyone in it the result is not public, and
+        // the key cannot change the audience, so this stops before anything
+        // is sent rather than after the universe is already switched on.
+        if target.is_active() {
+            let before = self.get_universe_state().await?;
+            if !before.includes_everyone() {
+                bail!(
+                    "Universe {}'s audience is {}: it does not include Everyone, and the API key \
+                     cannot change an audience. Activating would open it to that audience, not \
+                     make it public, so nothing was sent.\n  \
+                     Set Audience to Everyone once in the Creator Hub; after that the key can \
+                     switch it on and off. The audience list is written only with the cookie, \
+                     which `rbx` uses for `visibility = \"limited\"`.",
+                    self.universe_id,
+                    before.audience_names()
+                );
+            }
+        }
+
         let response = self
             .client
             .post(&url)
@@ -131,13 +189,19 @@ impl RbxClient {
             } else {
                 "accepted the call".to_string()
             };
+            let everyone = if state.includes_everyone() {
+                "includes Everyone"
+            } else {
+                "does not include Everyone"
+            };
             bail!(
                 "Roblox {answered} to {verb} universe {}, but it still reads as {state}, not \
-                 {target}.\n  \
-                 Activate and deactivate only switch a universe on and off. An audience left by \
-                 a `limited` setting is not cleared by them: set it in the Creator Hub \
-                 (Audience), or sync `visibility = \"limited\"` with the cookie first.",
-                self.universe_id
+                 {target}. Its audience is {}, which {everyone}.\n  \
+                 Activate and deactivate only switch a universe on and off; the API key cannot \
+                 change its audience. Set Audience in the Creator Hub, or write it with the \
+                 cookie, which `rbx` uses for `visibility = \"limited\"`.",
+                self.universe_id,
+                state.audience_names()
             );
         }
         if unsure {
@@ -219,9 +283,12 @@ impl RbxClient {
                 self.universe_id
             );
         };
+        // An absent list stays unknown rather than reading as private.
+        let access = parsed.audiences.as_deref().and_then(Access::from_audiences);
         Ok(UniverseState {
             is_active,
-            access: parsed.audiences.as_deref().and_then(Access::from_audiences),
+            access,
+            audiences: parsed.audiences.unwrap_or_default(),
         })
     }
 }
