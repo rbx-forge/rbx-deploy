@@ -5,7 +5,7 @@ use crate::api::RbxClient;
 use rbx_core::GlobalFlags;
 
 pub async fn run(global: &GlobalFlags, universe: u64) -> Result<()> {
-    let client = RbxClient::new(global.resolve_cookie());
+    let client = RbxClient::for_flags(global);
 
     let places = client.list_universe_places(universe).await?;
 

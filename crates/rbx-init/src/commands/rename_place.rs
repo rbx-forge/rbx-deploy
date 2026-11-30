@@ -6,7 +6,7 @@ use rbx_core::confirm::confirm_always;
 use rbx_core::GlobalFlags;
 
 pub async fn run(global: &GlobalFlags, place: u64, name: &str, yes: bool) -> Result<()> {
-    let client = RbxClient::new(global.resolve_cookie());
+    let client = RbxClient::for_flags(global);
 
     // #63: a write with the cookie, so the session is checked first, and
     // before the prompt, so the question names the account. A place id says

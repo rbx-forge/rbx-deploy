@@ -22,6 +22,9 @@ const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 pub struct RbxClient {
     client: Client,
     cookie: Option<String>,
+    /// `--cookie` / `RBX_COOKIE` was set empty, the explicit "no cookie".
+    /// Changes only what a command that needs one is told.
+    cookie_refused: bool,
     csrf_token: CsrfToken,
     /// The five hosts this crate talks to, one field each.
     ///
@@ -68,9 +71,19 @@ impl RbxClient {
         Self {
             client,
             cookie,
+            cookie_refused: false,
             csrf_token: CsrfToken::new(),
             hosts: Hosts::default(),
         }
+    }
+
+    /// The client for a command's flags: the cookie they resolve to, and
+    /// whether `RBX_COOKIE=` refused one, so a command that needs it says
+    /// that rather than suggest Studio, which the empty value keeps out.
+    pub fn for_flags(global: &rbx_core::GlobalFlags) -> Self {
+        let mut client = Self::new(global.resolve_cookie());
+        client.cookie_refused = global.cookie_refused();
+        client
     }
 
     /// Point every host at one server. Tests only.
@@ -107,6 +120,9 @@ impl RbxClient {
     /// rotated during the run (`rbx_core::cookie`) is the one a retry sends.
     pub(crate) fn cookie(&self) -> Result<&str> {
         self.cookie.as_deref().ok_or_else(|| {
+            if self.cookie_refused {
+                return anyhow::anyhow!(rbx_core::session::EMPTY_COOKIE);
+            }
             anyhow::anyhow!(
                 "A .ROBLOSECURITY cookie is required for this command. Pass --cookie, set \
                  RBX_COOKIE, or sign in to Roblox Studio locally."
@@ -360,6 +376,25 @@ mod tests {
             !error.contains("401"),
             "a status code is not a remedy: {error}"
         );
+    }
+
+    /// `RBX_COOKIE=` is "no cookie": nothing to send, and a command that needs
+    /// one says why there is none rather than suggest Studio, which the empty
+    /// value keeps out.
+    #[test]
+    fn an_empty_cookie_is_no_cookie_and_says_so() {
+        let _lock = rbx_core::cookie::test_lock();
+        let global = rbx_core::GlobalFlags {
+            cookie: Some(String::new()),
+            auto_cookie: true,
+            ..rbx_core::GlobalFlags::default()
+        };
+
+        let client = RbxClient::for_flags(&global);
+
+        assert!(client.cookie.is_none());
+        let error = client.cookie().unwrap_err().to_string();
+        assert_eq!(error, rbx_core::session::EMPTY_COOKIE);
     }
 
     /// Roblox being unreachable is not a dead session. The write that follows

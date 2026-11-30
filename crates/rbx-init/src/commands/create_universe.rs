@@ -57,8 +57,7 @@ pub async fn run(
         yes,
     )?;
 
-    let cookie = global.resolve_cookie();
-    let client = RbxClient::new(cookie);
+    let client = RbxClient::for_flags(global);
 
     // #63: creating a universe is irreversible, and this run goes on to rename
     // it and record it in rbxplace.toml. The session is checked before any of

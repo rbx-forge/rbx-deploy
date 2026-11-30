@@ -5,8 +5,7 @@ use crate::api::RbxClient;
 use rbx_core::GlobalFlags;
 
 pub async fn run(global: &GlobalFlags) -> Result<()> {
-    let cookie = global.resolve_cookie();
-    let client = RbxClient::new(cookie);
+    let client = RbxClient::for_flags(global);
 
     let groups = client.list_authenticated_user_groups().await?;
 

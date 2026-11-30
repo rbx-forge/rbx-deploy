@@ -5,7 +5,7 @@ use crate::api::RbxClient;
 use rbx_core::GlobalFlags;
 
 pub async fn run(global: &GlobalFlags, group: u64) -> Result<()> {
-    let client = RbxClient::new(global.resolve_cookie());
+    let client = RbxClient::for_flags(global);
 
     let universes = client.list_group_universes(group).await?;
 
