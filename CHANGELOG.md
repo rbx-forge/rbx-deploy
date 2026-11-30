@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-11-30
+
 ### Upgrading
 
 `rbx meta sync` needs new scopes on its API key:
@@ -1670,7 +1672,8 @@ as. The cookie is never written to disk. See `docs/cookie.md`.
 documented field names and a `schema_version`. Ids are strings, prices are
 numbers, and an optional field is absent rather than null.
 
-[Unreleased]: https://github.com/rbx-forge/rbx-deploy/compare/v0.20.1...HEAD
+[Unreleased]: https://github.com/rbx-forge/rbx-deploy/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/rbx-forge/rbx-deploy/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.18.0...v0.19.0
