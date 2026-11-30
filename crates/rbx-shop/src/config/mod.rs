@@ -106,7 +106,7 @@ fn warn_unknown_root_keys(path: &Path, content: &str) {
 /// Refused rather than warned about like other unknown keys: each one used to
 /// do something, so a config that still sets it expects that something, and a
 /// sync that went ahead would quietly stop doing it.
-const REMOVED_ITEM_KEYS: &[(&str, &str)] = &[
+pub const REMOVED_ITEM_KEYS: &[(&str, &str)] = &[
     (
         "regional_pricing",
         "use `managed_pricing` instead, which includes regional pricing.",

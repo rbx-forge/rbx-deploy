@@ -87,12 +87,59 @@ fn finish<T: JsonSchema>(
     body.insert("title".to_string(), config_file.into());
     body.insert("description".to_string(), description.into());
 
+    if config_file == "rbxshop.toml" {
+        reject_removed_item_keys(&mut body);
+    }
     tidy(&mut body);
 
     Schema {
         config_file,
         file_name,
         body,
+    }
+}
+
+/// Make the rbxshop schema reject the keys `rbx shop` refuses.
+///
+/// `rbx shop` refuses `store_page` and `regional_pricing` on a pass or product
+/// (and on their per-env overlays) because Roblox removed them, and a config
+/// that still sets one stops with a message saying what to write instead. The
+/// structs no longer have those fields, so the derive says nothing about them
+/// and the schema accepted a key the tool rejects. The rule is that the schema
+/// is never stricter than the tool; this is the same mismatch in the other
+/// direction, where the editor says a file is fine and the command says it is
+/// not.
+///
+/// A property whose schema is `not: {}` rejects every value. Unlike closing
+/// `additionalProperties` (which the rule forbids, since it would also reject
+/// keys from a newer release) it names only the removed keys. The description
+/// carries the advice from the tool's own list, read from it so the two cannot
+/// drift, and still shows as the hover text.
+fn reject_removed_item_keys(body: &mut schemars::Schema) {
+    let Some(Value::Object(definitions)) = body.get_mut("definitions") else {
+        return;
+    };
+    for name in [
+        "PassConfig",
+        "PassOverlay",
+        "ProductConfig",
+        "ProductOverlay",
+    ] {
+        let Some(Value::Object(properties)) = definitions
+            .get_mut(name)
+            .and_then(|definition| definition.get_mut("properties"))
+        else {
+            continue;
+        };
+        for (key, advice) in rbx_shop::config::REMOVED_ITEM_KEYS {
+            properties.insert(
+                (*key).to_string(),
+                serde_json::json!({
+                    "description": format!("Removed by Roblox, and refused by `rbx shop`: {advice}"),
+                    "not": {},
+                }),
+            );
+        }
     }
 }
 

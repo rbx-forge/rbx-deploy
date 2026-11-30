@@ -375,6 +375,14 @@
           "format": "uint64",
           "minimum": 0
         },
+        "regional_pricing": {
+          "description": "Removed by Roblox, and refused by `rbx shop`: use `managed_pricing` instead, which includes regional pricing.",
+          "not": {}
+        },
+        "store_page": {
+          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. A developer product's Shop listing is set in Creator Hub (Monetization > Shop), which has no API.",
+          "not": {}
+        },
         "trial": {
           "description": "Whether players can start a free trial of the pass, Roblox's `isTrialEnabled`. A trial is only offered while the pass is on sale.\n\nTri-state like `managed_pricing`: unset sends no field and leaves whatever Roblox has. Developer products have no trials, so the key exists on passes only.",
           "type": [
@@ -438,6 +446,14 @@
           "format": "uint64",
           "minimum": 0
         },
+        "regional_pricing": {
+          "description": "Removed by Roblox, and refused by `rbx shop`: use `managed_pricing` instead, which includes regional pricing.",
+          "not": {}
+        },
+        "store_page": {
+          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. A developer product's Shop listing is set in Creator Hub (Monetization > Shop), which has no API.",
+          "not": {}
+        },
         "trial": {
           "description": "An env can turn the trial on or off for this pass but, as with `managed_pricing`, cannot put it back to unset.",
           "type": [
@@ -494,6 +510,14 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0
+        },
+        "regional_pricing": {
+          "description": "Removed by Roblox, and refused by `rbx shop`: use `managed_pricing` instead, which includes regional pricing.",
+          "not": {}
+        },
+        "store_page": {
+          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. A developer product's Shop listing is set in Creator Hub (Monetization > Shop), which has no API.",
+          "not": {}
         }
       },
       "required": [
@@ -553,6 +577,14 @@
           ],
           "format": "uint64",
           "minimum": 0
+        },
+        "regional_pricing": {
+          "description": "Removed by Roblox, and refused by `rbx shop`: use `managed_pricing` instead, which includes regional pricing.",
+          "not": {}
+        },
+        "store_page": {
+          "description": "Removed by Roblox, and refused by `rbx shop`: remove it. A developer product's Shop listing is set in Creator Hub (Monetization > Shop), which has no API.",
+          "not": {}
         }
       }
     },

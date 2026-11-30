@@ -255,6 +255,74 @@ for_sale = false
     );
 }
 
+/// `rbx shop` refuses the keys Roblox removed, so the schema must too, or the
+/// editor calls a file fine that the command stops on. They are rejected by a
+/// property of their own, not by closing the table, which would also reject a
+/// key from a newer release (see `no_schema_rejects_an_unknown_key`).
+#[test]
+fn a_removed_item_key_is_rejected_where_rbx_shop_refuses_it() {
+    let schema_json: serde_json::Value =
+        serde_json::from_str(&read("schemas/rbxshop.schema.json")).expect("valid JSON");
+    let mut schemas = Schemas::new();
+    let mut compiler = Compiler::new();
+    compiler
+        .add_resource("mem://rbxshop.toml", schema_json.clone())
+        .expect("usable resource");
+    let key = compiler
+        .compile("mem://rbxshop.toml", &mut schemas)
+        .expect("compiles");
+    let accepts = |document: &str| {
+        let toml_value: toml::Value = toml::from_str(document).expect("valid TOML");
+        let instance = serde_json::to_value(&toml_value).expect("maps onto JSON");
+        schemas.validate(&instance, key).is_ok()
+    };
+
+    assert!(
+        accepts("[passes.VIP]\nprice = 1\n[envs.dev.products.Coins]\nprice = 1\n"),
+        "the tables themselves are still open"
+    );
+    assert!(
+        accepts("[passes.VIP]\nprice = 1\nfrom_a_newer_release = true\n"),
+        "an unknown key is still accepted"
+    );
+
+    assert!(!rbx_shop::config::REMOVED_ITEM_KEYS.is_empty());
+    for (removed, advice) in rbx_shop::config::REMOVED_ITEM_KEYS {
+        for table in [
+            "passes.VIP",
+            "products.Coins",
+            "envs.dev.passes.VIP",
+            "envs.dev.products.Coins",
+        ] {
+            for value in ["true", "false", "\"x\"", "1"] {
+                let document = format!("[{table}]\n{removed} = {value}\n");
+                assert!(
+                    !accepts(&document),
+                    "`{removed}` on [{table}] must be rejected:\n{document}"
+                );
+            }
+        }
+        // The hover text carries the tool's own advice.
+        for definition in [
+            "PassConfig",
+            "PassOverlay",
+            "ProductConfig",
+            "ProductOverlay",
+        ] {
+            let description = schema_json
+                .pointer(&format!(
+                    "/definitions/{definition}/properties/{removed}/description"
+                ))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_else(|| panic!("{definition}.{removed} has no description"));
+            assert!(
+                description.contains(advice),
+                "{definition}.{removed}: {description}"
+            );
+        }
+    }
+}
+
 /// The other half of the contract: a schema that accepts everything is not
 /// validating. A wrong type on a documented key has to be caught, or the
 /// feature buys nothing.
