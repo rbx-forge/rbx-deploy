@@ -17,6 +17,7 @@ fn read(universe: Value, place: Value) -> RemoteRead {
         universe_config: Default::default(),
         beta_mode: None,
         access: None,
+        audiences: None,
     }
 }
 

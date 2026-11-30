@@ -405,6 +405,9 @@ pub(crate) struct RemoteRead {
     pub universe_config: UniverseConfigLegacy,
     pub beta_mode: Option<bool>,
     pub access: Option<Access>,
+    /// The raw `audiences` list `access` was read from. `sync` uses it to
+    /// tell whether public or private needs an audience the key cannot write.
+    pub audiences: Option<Vec<u8>>,
 }
 
 impl RemoteRead {
@@ -595,14 +598,14 @@ pub(crate) async fn read_remote(client: &RbxClient) -> Result<RemoteRead> {
     // From the develop host and not from Open Cloud's `visibility`, which has
     // no word for "limited" and reports a Limited ⟩ Playtesters universe as
     // PRIVATE. Anonymous, so this works without a cookie. See `Access`.
-    let access = match client.get_universe_access().await {
-        Ok(v) => v,
+    let (access, audiences) = match client.get_universe_state().await {
+        Ok(state) => (state.access, Some(state.audiences)),
         Err(e) => {
             eprintln!(
                 "warning: audience fetch failed ({}). Skipping visibility.",
                 e
             );
-            None
+            (None, None)
         }
     };
 
@@ -614,6 +617,7 @@ pub(crate) async fn read_remote(client: &RbxClient) -> Result<RemoteRead> {
         universe_config,
         beta_mode,
         access,
+        audiences,
     })
 }
 

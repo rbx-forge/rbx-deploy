@@ -177,6 +177,13 @@ pub struct MediaLockfile {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thumbnails: Vec<MediaLock>,
 
+    /// Images uploaded for the experience's own icon or thumbnails and not yet
+    /// attached to the place: the call that sets them failed after the upload.
+    /// Roblox cannot delete an upload, so the next sync reuses one of these by
+    /// hash instead of uploading the same image again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uploaded: Vec<MediaLock>,
+
     /// The Home Page thumbnails, in declared order. Not part of either set
     /// above: they have no language, so `written_for` says nothing about them
     /// and changing it never touches this list.
@@ -186,7 +193,10 @@ pub struct MediaLockfile {
 
 impl MediaLockfile {
     pub fn is_empty(&self) -> bool {
-        self.icon.is_none() && self.thumbnails.is_empty() && self.home_thumbnails.is_empty()
+        self.icon.is_none()
+            && self.thumbnails.is_empty()
+            && self.uploaded.is_empty()
+            && self.home_thumbnails.is_empty()
     }
 
     /// Whether the icon and thumbnail ids can be acted on for `target`. An

@@ -45,10 +45,26 @@
 //! universe. Read as "inactive is private", a synced `limited =
 //! ["playtesters"]` would come back as private and drift on every run.
 //!
-//! So `private` through the key is a deactivate, then a read-back of an
-//! inactive universe with no Playtesters. When Playtesters is in the list,
-//! the universe is still switched off (the safe half is done) and the run
-//! fails, saying that the key cannot clear the audience and how to.
+//! # The cookie, only where the key cannot reach
+//!
+//! The owner's rule (2026-11-30): public and private switch with the key, and
+//! the cookie is used only for an audience the switch cannot reach, when one
+//! is available. Two cases, decided from the state read before switching
+//! ([`audience_to_write`]):
+//!
+//! - `public` while the audience lacks Everyone (a universe 0.20.1 made
+//!   private, inactive with `[Editors]`; or a limited one going public): the
+//!   cookie writes `[Everyone]` first, then the key activates.
+//! - `private` while Playtesters is listed: the key deactivates first, then
+//!   the cookie writes `[Editors]`.
+//!
+//! Both lists are what 0.20.1 sent, on the same legacy configuration PATCH.
+//! The state is read back afterwards either way.
+//!
+//! Without a cookie, `public` is refused before any call, naming the
+//! audience; `private` still switches the universe off (the safe half) and
+//! then fails, naming Playtesters. Both errors say a cookie, or one change in
+//! the Creator Hub, would fix it.
 //!
 //! The scope has no universe target. A key holding it can switch every
 //! universe its owner has, which is still far less than the cookie it
@@ -71,6 +87,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use colored::Colorize;
 use rbx_core::api::{needs_scope, roblox_error};
+use reqwest::StatusCode;
 use serde::Deserialize;
 
 use super::RbxClient;
@@ -78,8 +95,8 @@ use crate::config::Access;
 
 /// How many times the state is read after a switch, and how far apart.
 /// Roblox gives no figure. The 2026-11-05 measurement read it back after two
-/// seconds; ten leaves room for a slow replica without hiding a call that did
-/// nothing.
+/// seconds; five reads two seconds apart span eight, which leaves room for a
+/// slow replica without hiding a call that did nothing.
 const READBACK_ATTEMPTS: usize = 5;
 #[cfg(not(test))]
 const READBACK_INTERVAL: Duration = Duration::from_secs(2);
@@ -109,28 +126,12 @@ impl UniverseState {
     fn includes_everyone(&self) -> bool {
         self.audiences.contains(&AUDIENCE_EVERYONE)
     }
-
-    /// The audiences, as the Creator Hub names them.
-    fn audience_names(&self) -> String {
-        if self.audiences.is_empty() {
-            return "none".to_string();
-        }
-        self.audiences
-            .iter()
-            .map(|a| match a {
-                1 => "Editors".to_string(),
-                2 => "Playtesters".to_string(),
-                3 => "Friends (Community Members on a group experience)".to_string(),
-                4 => "Everyone".to_string(),
-                other => format!("unknown ({other})"),
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
-    }
 }
 
-/// `Public = 4` in the `audiences` list: see `crate::config::Access`.
+/// `Public = 4` and `PlayTesters = 2` in the `audiences` list: see
+/// `crate::config::Access`.
 const AUDIENCE_EVERYONE: u8 = 4;
+const AUDIENCE_PLAYTESTERS: u8 = 2;
 
 impl std::fmt::Display for UniverseState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -143,11 +144,50 @@ impl std::fmt::Display for UniverseState {
     }
 }
 
+/// The audience list the key cannot write but `target` needs, or `None` when
+/// switching with the key is enough.
+///
+/// `public` needs Everyone in the list: activate opens the universe to the
+/// audience already stored. `private` needs Playtesters out of it: they can
+/// join a switched-off universe. The list returned is what 0.20.1 sent for the
+/// same target, `[Everyone]` or `[Editors]`, written with the cookie on the
+/// legacy configuration PATCH.
+pub fn audience_to_write(target: &Access, audiences: &[u8]) -> Option<Vec<u8>> {
+    match target {
+        Access::Public if !audiences.contains(&AUDIENCE_EVERYONE) => Some(target.to_audiences()),
+        Access::Private if audiences.contains(&AUDIENCE_PLAYTESTERS) => Some(target.to_audiences()),
+        _ => None,
+    }
+}
+
+/// The audiences, as the Creator Hub names them.
+pub fn audience_names(audiences: &[u8]) -> String {
+    if audiences.is_empty() {
+        return "none".to_string();
+    }
+    audiences
+        .iter()
+        .map(|a| match a {
+            1 => "Editors".to_string(),
+            2 => "Playtesters".to_string(),
+            3 => "Friends (Community Members on a group experience)".to_string(),
+            4 => "Everyone".to_string(),
+            other => format!("unknown ({other})"),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Where a cookie comes from, for the errors that say one would help.
+const COOKIE_SOURCES: &str = "--cookie, RBX_COOKIE, or a signed-in Roblox Studio";
+
 impl RbxClient {
     /// Set who can play.
     ///
-    /// `public` and `private` go through the API key alone; `limited` needs
-    /// the cookie, because its audience list has no key route.
+    /// `public` and `private` switch with the API key, and use the cookie
+    /// only for an audience the switch cannot reach (see
+    /// [`audience_to_write`]); `limited` needs the cookie throughout, because
+    /// its audience list has no key route.
     pub async fn set_universe_access(&self, access: &Access) -> Result<()> {
         match access {
             Access::Limited(_) => self.set_limited_access(access).await,
@@ -155,8 +195,9 @@ impl RbxClient {
         }
     }
 
-    /// Activate (public) or deactivate (private) with the API key, then read
-    /// the state back until it matches.
+    /// Activate (public) or deactivate (private) with the API key, writing
+    /// the audience with the cookie first when the switch alone cannot reach
+    /// `target`, then read the state back until it matches.
     async fn switch_universe(&self, target: &Access) -> Result<()> {
         let api_key = self.api_key_header()?.to_string();
         // Two literal paths rather than one with the verb spliced in, so the
@@ -172,23 +213,33 @@ impl RbxClient {
             ("deactivate", self.api_url(&path))
         };
 
-        // Activate only switches the universe on: it opens it to the audience
-        // already stored. Without Everyone in it the result is not public, and
-        // the key cannot change the audience, so this stops before anything
-        // is sent rather than after the universe is already switched on.
+        let before = self.get_universe_state().await?;
+        let audience = audience_to_write(target, &before.audiences);
+        let write_audience = audience.as_ref().filter(|_| self.has_cookie());
+
+        // Going public with an audience that lacks Everyone: activate would
+        // open the universe to that audience, not make it public. With no
+        // cookie to fix the audience, stop before anything is sent rather
+        // than after the universe is already switched on.
+        if target.is_active() && audience.is_some() && write_audience.is_none() {
+            bail!(
+                "Universe {}'s audience is {}: it does not include Everyone, and the API key \
+                 cannot change an audience. Activating would open it to that audience, not \
+                 make it public, so nothing was sent.\n  \
+                 With a cookie ({COOKIE_SOURCES}), `rbx` writes the audience first and then \
+                 switches with the key. Or set Audience to Everyone once in the Creator Hub; \
+                 after that the key alone is enough.",
+                self.universe_id,
+                audience_names(&before.audiences)
+            );
+        }
+
+        // Toward public, the audience goes first: the universe then opens to
+        // Everyone in one step. Toward private, the switch goes first, so the
+        // universe closes before anything else happens.
         if target.is_active() {
-            let before = self.get_universe_state().await?;
-            if !before.includes_everyone() {
-                bail!(
-                    "Universe {}'s audience is {}: it does not include Everyone, and the API key \
-                     cannot change an audience. Activating would open it to that audience, not \
-                     make it public, so nothing was sent.\n  \
-                     Set Audience to Everyone once in the Creator Hub; after that the key can \
-                     switch it on and off. The audience list is written only with the cookie, \
-                     which `rbx` uses for `visibility = \"limited\"`.",
-                    self.universe_id,
-                    before.audience_names()
-                );
+            if let Some(audiences) = write_audience {
+                self.write_audience(audiences).await?;
             }
         }
 
@@ -207,13 +258,20 @@ impl RbxClient {
         // `activate` has answered 504 on a call that worked, so the state read
         // below is what decides.
         if status.is_client_error() {
-            return Err(self.refused(verb, roblox_error(status, &body)));
+            return Err(self.refused(verb, status, roblox_error(status, &body)));
         }
         let unsure = !status.is_success();
 
+        if !target.is_active() {
+            if let Some(audiences) = write_audience {
+                self.write_audience(audiences).await?;
+            }
+        }
+
         let state = self.wait_for_access(target).await?;
-        // Switched off, and still open to playtesters: the key cannot remove
-        // them. The deactivate stays done, which is the half that matters.
+        // Switched off, and still open to playtesters: there was no cookie to
+        // remove them. The deactivate stays done, which is the half that
+        // matters.
         if *target == Access::Private
             && !state.is_active
             && matches!(state.access, Some(Access::Limited(_)))
@@ -222,11 +280,12 @@ impl RbxClient {
                 "Universe {} is switched off, but its audience ({}) includes Playtesters, who \
                  can still join an inactive universe, so it reads as {}, not private. The API \
                  key cannot change an audience.\n  \
-                 Remove Playtesters under Audience in the Creator Hub. Or, if they should keep \
-                 access, declare `visibility = \"limited\"` with `audience = [\"playtesters\"]`, \
-                 which is what the universe now is (that route uses the cookie).",
+                 With a cookie ({COOKIE_SOURCES}), `rbx` removes them itself. Or remove \
+                 Playtesters under Audience in the Creator Hub. Or, if they should keep access, \
+                 declare `visibility = \"limited\"` with `audience = [\"playtesters\"]`, which \
+                 is what the universe now is.",
                 self.universe_id,
-                state.audience_names(),
+                audience_names(&state.audiences),
                 state
                     .access
                     .as_ref()
@@ -249,10 +308,10 @@ impl RbxClient {
                 "Roblox {answered} to {verb} universe {}, but it still reads as {state}, not \
                  {target}. Its audience is {}, which {everyone}.\n  \
                  Activate and deactivate only switch a universe on and off; the API key cannot \
-                 change its audience. Set Audience in the Creator Hub, or write it with the \
-                 cookie, which `rbx` uses for `visibility = \"limited\"`.",
+                 change its audience. Set Audience in the Creator Hub, or give `rbx` a cookie \
+                 ({COOKIE_SOURCES}) to write it.",
                 self.universe_id,
-                state.audience_names()
+                audience_names(&state.audiences)
             );
         }
         if unsure {
@@ -268,8 +327,39 @@ impl RbxClient {
         Ok(())
     }
 
+    /// Write the audience list with the cookie, as 0.20.1 did for public and
+    /// private: the legacy v2 configuration PATCH.
+    async fn write_audience(&self, audiences: &[u8]) -> Result<()> {
+        self.patch_universe_config_legacy(serde_json::json!({ "audiences": audiences }))
+            .await
+            .map(|_| ())
+            .with_context(|| {
+                format!(
+                    "writing the audience ({}) with the cookie, which the API key cannot do",
+                    audience_names(audiences)
+                )
+            })
+    }
+
     /// The error for a 4xx on activate or deactivate.
-    fn refused(&self, verb: &str, error: anyhow::Error) -> anyhow::Error {
+    ///
+    /// Only a 403 is a credential question. A 429 is Roblox asking to slow
+    /// down, and nothing was switched; any other 4xx is reported as Roblox
+    /// sent it.
+    fn refused(&self, verb: &str, status: StatusCode, error: anyhow::Error) -> anyhow::Error {
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            return error.context(format!(
+                "Roblox rate-limited {verb} for universe {} (429), so nothing was switched. Run \
+                 the sync again in a minute.",
+                self.universe_id
+            ));
+        }
+        if status != StatusCode::FORBIDDEN {
+            return error.context(format!(
+                "Roblox refused {verb} for universe {} ({status}).",
+                self.universe_id
+            ));
+        }
         let error = needs_scope(error, "legacy-universe:manage", &format!("{verb} universe"));
         if verb == "activate" {
             // Measured on 2026-11-05: without the content questionnaire, the
@@ -293,18 +383,44 @@ impl RbxClient {
 
     /// Read the state until it matches `target`, or the attempts run out.
     /// Returns the last state read either way; the caller decides.
+    ///
+    /// The switch has been sent by now, so a read that fails (a 5xx, a dropped
+    /// connection) is tried again within the same attempts rather than ending
+    /// the run on a state nobody has seen. Only when every attempt failed is
+    /// that the error.
     async fn wait_for_access(&self, target: &Access) -> Result<UniverseState> {
-        let mut state = self.get_universe_state().await?;
-        for _ in 1..READBACK_ATTEMPTS {
-            if state.matches(target) {
-                break;
+        let mut last: Option<Result<UniverseState>> = None;
+        for attempt in 0..READBACK_ATTEMPTS {
+            if attempt > 0 {
+                tokio::time::sleep(READBACK_INTERVAL).await;
             }
-            tokio::time::sleep(READBACK_INTERVAL).await;
-            state = self.get_universe_state().await?;
+            let read = self.get_universe_state().await;
+            if matches!(&read, Ok(state) if state.matches(target)) {
+                return read;
+            }
+            // A state, even a wrong one, is worth more than an error.
+            if read.is_ok() || !matches!(last, Some(Ok(_))) {
+                last = Some(read);
+            }
         }
-        Ok(state)
+        match last {
+            Some(Ok(state)) => Ok(state),
+            Some(Err(error)) => Err(error.context(format!(
+                "the {} was sent, but the universe's state could not be read back in {} \
+                 attempts; check it in the Creator Hub",
+                if target.is_active() {
+                    "activate"
+                } else {
+                    "deactivate"
+                },
+                READBACK_ATTEMPTS
+            ))),
+            None => bail!("no read-back attempt was made"),
+        }
     }
+}
 
+impl RbxClient {
     /// Who can play, and whether the universe is switched on.
     ///
     /// Anonymous: the endpoint answers both to a caller with no credential

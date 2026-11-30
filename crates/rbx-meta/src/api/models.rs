@@ -29,6 +29,11 @@ pub struct Universe {
     #[serde(default)]
     pub voice_chat_enabled: Option<bool>,
 
+    /// `universes/{universe}/places/{place}`: the start place, whose icon and
+    /// previews are the experience's own media.
+    #[serde(default)]
+    pub root_place: Option<String>,
+
     #[serde(default)]
     pub private_server_price_robux: Option<u64>,
 

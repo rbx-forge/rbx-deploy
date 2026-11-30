@@ -25,21 +25,49 @@ async fn owner(server: &MockServer, body: serde_json::Value) {
         .await;
 }
 
+fn root(place: u64) -> String {
+    format!("universes/{UNIVERSE}/places/{place}")
+}
+
 #[tokio::test]
 async fn the_owner_is_a_group_or_a_user() {
     let server = MockServer::start().await;
-    owner(&server, json!({ "group": "groups/42" })).await;
+    owner(
+        &server,
+        json!({ "group": "groups/42", "rootPlace": root(PLACE) }),
+    )
+    .await;
     assert_eq!(
-        client(&server).image_creator().await.unwrap(),
+        client(&server).own_media_owner().await.unwrap(),
         ImageCreator::Group("42".into())
     );
 
     let server = MockServer::start().await;
-    owner(&server, json!({ "user": "users/7" })).await;
+    owner(
+        &server,
+        json!({ "user": "users/7", "rootPlace": root(PLACE) }),
+    )
+    .await;
     assert_eq!(
-        client(&server).image_creator().await.unwrap(),
+        client(&server).own_media_owner().await.unwrap(),
         ImageCreator::User("7".into())
     );
+}
+
+/// The own icon and thumbnails are the start place's. Another place would
+/// take them and the experience page would never show them.
+#[tokio::test]
+async fn a_place_that_is_not_the_start_place_is_refused() {
+    let server = MockServer::start().await;
+    owner(
+        &server,
+        json!({ "group": "groups/42", "rootPlace": root(555) }),
+    )
+    .await;
+
+    let error = client(&server).own_media_owner().await.unwrap_err();
+    assert!(error.to_string().contains("not the start place"), "{error}");
+    assert!(error.to_string().contains("555"), "{error}");
 }
 
 /// The upload answers an operation; the id is read once it is done, and
