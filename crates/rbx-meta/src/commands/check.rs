@@ -17,7 +17,7 @@ use rbx_core::generated::Drift;
 
 use crate::config::{Access, Config};
 use crate::ctx::MetaCtx;
-use crate::diff::{build_plan, IconPlan};
+use crate::diff::build_plan;
 use crate::lockfile::{Lockfile, LOCKFILE_NAME};
 
 pub async fn run(ctx: &MetaCtx<'_>) -> Result<()> {
@@ -137,12 +137,8 @@ fn report_env(
         println!("\n  {} beta_mode (cookie): → {}", "▸".cyan(), b);
     }
 
-    if let IconPlan::Upload { path, .. } = &plan.icon {
-        println!(
-            "\n  {} icon: upload {}",
-            "▸".cyan(),
-            path.display().to_string().yellow()
-        );
+    if let Some(line) = plan.icon.describe() {
+        println!("\n  {} {}", "▸".cyan(), line.yellow());
     }
 
     if !plan.thumbnails.is_empty() {

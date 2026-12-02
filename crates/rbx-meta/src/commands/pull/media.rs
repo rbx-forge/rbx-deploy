@@ -7,7 +7,7 @@ use colored::Colorize;
 
 use crate::api::media::RemoteMedia;
 use crate::api::RbxClient;
-use crate::config::{Config, MediaConfig};
+use crate::config::{Config, IconSetting, MediaConfig, MediaSet};
 use crate::lockfile::{Lockfile, MediaLock, DEFAULT_ENV};
 use rbx_core::image::{hash_bytes, process_bytes};
 
@@ -33,22 +33,42 @@ pub(super) async fn download_media(
         dir_rel.clone()
     };
 
+    // What is downloaded is the experience's own media: the public reads
+    // below serve it whatever `language_code` says. The section is claimed for
+    // it, as `sync` claims it before writing. Left unmarked, `sync` read the
+    // ids recorded here as an old translation's, planned around them and
+    // uploaded everything again.
+    {
+        let own = MediaSet::Own;
+        let section = &mut lockfile.env_mut(env).media;
+        if !section.belongs_to(&own) {
+            *section = section.without_language_set();
+        }
+        section.written_for = Some(own.lock_key());
+        lockfile.save(lockfile_path)?;
+    }
+
     // Snapshot the lockfile media state BEFORE we mutate it. Used for cached
     // checks (image_id match → skip download). Mutations happen on
     // `lockfile.env_mut(env).media` and are persisted after each operation.
     let prior_media = lockfile.env_view(env).media.clone();
 
-    // Icon.
+    // Icon. The public thumbnail service serves the image, and names the
+    // universe as its `targetId`, not the image (measured 2026-12-02): the
+    // image id comes from the Assets API, as `sync` reads it.
     match client.fetch_icon().await? {
-        Some(RemoteMedia {
-            target_id,
-            image_url,
-        }) => {
+        Some(RemoteMedia { image_url, .. }) => {
+            let image_id = client.get_place_icon().await?;
             let effective = effective_media(config, env);
             // Prefer the env's explicit overlay path; fall back to base only in
             // single-env mode; otherwise default to assets/<env>/icon.png so
             // sibling envs do not overwrite each other.
-            let overlay_path = config.envs.get(env).and_then(|o| o.media.icon.clone());
+            let overlay_path = config
+                .envs
+                .get(env)
+                .and_then(|o| o.media.icon.as_ref())
+                .and_then(IconSetting::file)
+                .map(Path::to_path_buf);
             let icon_rel: PathBuf = if let Some(p) = overlay_path {
                 p
             } else if env_specific {
@@ -56,7 +76,9 @@ pub(super) async fn download_media(
             } else {
                 effective
                     .icon
-                    .clone()
+                    .as_ref()
+                    .and_then(IconSetting::file)
+                    .map(Path::to_path_buf)
                     .unwrap_or_else(|| dir_rel.join("icon.png"))
             };
             let icon_full = config_dir.join(&icon_rel);
@@ -64,23 +86,20 @@ pub(super) async fn download_media(
             let cached = prior_media
                 .icon
                 .as_ref()
-                .map(|l| l.image_id == Some(target_id))
+                .map(|l| l.image_id.is_some() && l.image_id == image_id)
                 .unwrap_or(false);
             let local_present = icon_full.exists();
+            let shown_id = image_id.map_or_else(|| "?".to_string(), |id| id.to_string());
 
             if cached && local_present {
                 println!(
                     "\n{} icon unchanged (image_id {}, {})",
                     "·".dimmed(),
-                    target_id,
+                    shown_id,
                     icon_full.display()
                 );
             } else {
-                println!(
-                    "\n{} icon (image_id {})...",
-                    "Downloading".cyan(),
-                    target_id
-                );
+                println!("\n{} icon (image_id {})...", "Downloading".cyan(), shown_id);
                 let bytes = client.download_bytes(&image_url).await?;
                 if let Some(p) = icon_full.parent() {
                     std::fs::create_dir_all(p)?;
@@ -89,22 +108,20 @@ pub(super) async fn download_media(
                     .with_context(|| format!("Failed to write {}", icon_full.display()))?;
                 let processed = process_bytes(&bytes, effective.bleed)?;
                 let hash = hash_bytes(&processed);
-                lockfile.env_mut(env).media.icon = Some(MediaLock {
-                    hash,
-                    image_id: Some(target_id),
-                });
+                lockfile.env_mut(env).media.icon = Some(MediaLock { hash, image_id });
                 lockfile.save(lockfile_path)?;
 
                 // Named envs always write the path as an overlay so they never
                 // hijack the base. Standalone (DEFAULT_ENV) uses the
                 // promote-to-base differential.
                 if env_specific {
-                    config.envs.entry(env.to_string()).or_default().media.icon = Some(icon_rel);
+                    config.envs.entry(env.to_string()).or_default().media.icon =
+                        Some(icon_rel.into());
                 } else {
                     apply_media_path(
                         &mut config.media.icon,
                         &mut config.envs.entry(env.to_string()).or_default().media.icon,
-                        Some(icon_rel),
+                        Some(icon_rel.into()),
                     );
                 }
                 println!("  {} saved to {}", "✓".green(), icon_full.display());
@@ -254,10 +271,10 @@ pub(super) fn effective_media(config: &Config, env: &str) -> MediaConfig {
     media
 }
 
-pub(super) fn apply_media_path(
-    base: &mut Option<PathBuf>,
-    overlay: &mut Option<PathBuf>,
-    remote: Option<PathBuf>,
+pub(super) fn apply_media_path<T: PartialEq>(
+    base: &mut Option<T>,
+    overlay: &mut Option<T>,
+    remote: Option<T>,
 ) {
     let Some(r) = remote else { return };
     match base {

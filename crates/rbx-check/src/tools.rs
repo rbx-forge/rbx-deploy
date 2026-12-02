@@ -791,8 +791,6 @@ fn meta_change_count(plan: &rbx_meta::diff::SyncPlan) -> usize {
 /// The plan's own descriptions, which the tool already writes for humans.
 /// Reusing them keeps one wording for one change.
 fn meta_change_descriptions(plan: &rbx_meta::diff::SyncPlan) -> Vec<String> {
-    use rbx_meta::diff::IconPlan;
-
     let mut out = Vec::new();
     for patch in [&plan.universe_patch].into_iter().flatten() {
         out.extend(patch.descriptions.iter().cloned());
@@ -812,9 +810,7 @@ fn meta_change_descriptions(plan: &rbx_meta::diff::SyncPlan) -> Vec<String> {
     if let Some(b) = plan.beta_mode_change {
         out.push(format!("beta_mode: → {b}"));
     }
-    if let IconPlan::Upload { path, .. } = &plan.icon {
-        out.push(format!("icon: upload {}", path.display()));
-    }
+    out.extend(plan.icon.describe());
     for id in &plan.thumbnails.deletes {
         out.push(format!("thumbnail: delete image {id}"));
     }

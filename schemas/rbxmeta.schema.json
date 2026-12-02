@@ -629,6 +629,19 @@
         "wild_west"
       ]
     },
+    "IconSetting": {
+      "description": "A PNG path relative to the config file, or false for no icon.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "enum": [
+            false
+          ]
+        }
+      ]
+    },
     "JointPositioningType": {
       "description": "How avatar joints are positioned.",
       "type": "string",
@@ -660,10 +673,14 @@
           }
         },
         "icon": {
-          "description": "Path to the game icon PNG (relative to the config file).",
-          "type": [
-            "string",
-            "null"
+          "description": "The game icon: a PNG path relative to the config file, or `false` to remove the icon. Absent leaves the icon as it is on Roblox.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IconSetting"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "language_code": {
@@ -708,9 +725,13 @@
           }
         },
         "icon": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IconSetting"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "language_code": {

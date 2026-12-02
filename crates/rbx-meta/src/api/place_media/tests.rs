@@ -6,7 +6,7 @@ use serde_json::json;
 use wiremock::matchers::{body_string_contains, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::{ImageCreator, Preview};
+use super::{ImageCreator, Preview, UploadedImage};
 use crate::api::RbxClient;
 
 const UNIVERSE: u64 = 1234567890;
@@ -97,7 +97,7 @@ async fn an_upload_is_followed_to_its_asset_id() {
         .mount(&server)
         .await;
 
-    let id = client(&server)
+    let image = client(&server)
         .upload_image_asset(
             &[1, 2, 3],
             &ImageCreator::User("7".into()),
@@ -105,7 +105,13 @@ async fn an_upload_is_followed_to_its_asset_id() {
         )
         .await
         .unwrap();
-    assert_eq!(id, 555);
+    assert_eq!(
+        image,
+        UploadedImage {
+            id: 555,
+            in_review: true
+        }
+    );
 }
 
 #[tokio::test]
@@ -239,4 +245,58 @@ async fn a_failed_operation_is_an_error() {
 
     let error = client(&server).set_place_icon(555).await.unwrap_err();
     assert!(error.to_string().contains("square"), "{error}");
+}
+
+/// The two shapes measured on 2026-12-02: an asset path, and `{}` for a place
+/// with no icon.
+#[tokio::test]
+async fn the_icon_is_read_as_an_image_id_or_none() {
+    for (body, expected) in [
+        (json!({ "icon": "assets/139" }), Some(139)),
+        (json!({}), None),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/assets/v1/assets/{PLACE}")))
+            .and(query_param("readMask", "icon"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+
+        assert_eq!(client(&server).get_place_icon().await.unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+async fn a_refused_icon_read_names_the_scope() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/assets/v1/assets/{PLACE}")))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({ "message": "Forbidden" })))
+        .mount(&server)
+        .await;
+
+    let error = client(&server).get_place_icon().await.unwrap_err();
+    assert!(format!("{error:#}").contains("asset:read"), "{error:#}");
+}
+
+/// The removal is an empty `icon` under the `icon` mask.
+#[tokio::test]
+async fn the_icon_is_removed_with_an_empty_path() {
+    let server = MockServer::start().await;
+    Mock::given(method("PATCH"))
+        .and(path(format!("/assets/v1/assets/{PLACE}")))
+        .and(query_param("updateMask", "icon"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "path": "operations/r", "done": true, "response": {}
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    client(&server).clear_place_icon().await.unwrap();
+
+    let sent = request_json(&server).await;
+    assert_eq!(sent["assetId"], json!(PLACE.to_string()));
+    assert_eq!(sent["icon"], json!(""));
 }

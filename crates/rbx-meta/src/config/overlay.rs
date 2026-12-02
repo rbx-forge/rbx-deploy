@@ -6,18 +6,107 @@
 //! is why these two live together.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use super::*;
 
+/// What `icon` declares: a PNG to show, or `false` for no icon at all.
+///
+/// Absent is a third meaning, held by the `Option` around this: the icon is
+/// not managed, and `sync` leaves whatever Roblox has. `false` is how a config
+/// says "none" in TOML, which has no null.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IconSetting {
+    /// A PNG path, relative to the config file.
+    File(PathBuf),
+    /// No icon: `sync` removes the one Roblox holds.
+    Removed,
+}
+
+impl IconSetting {
+    /// The file, when this declares one.
+    pub fn file(&self) -> Option<&Path> {
+        match self {
+            Self::File(path) => Some(path),
+            Self::Removed => None,
+        }
+    }
+}
+
+impl From<PathBuf> for IconSetting {
+    fn from(path: PathBuf) -> Self {
+        Self::File(path)
+    }
+}
+
+impl From<&str> for IconSetting {
+    fn from(path: &str) -> Self {
+        Self::File(PathBuf::from(path))
+    }
+}
+
+impl Serialize for IconSetting {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::File(path) => path.serialize(serializer),
+            Self::Removed => serializer.serialize_bool(false),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for IconSetting {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = IconSetting;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a PNG path, or false for no icon")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, path: &str) -> Result<IconSetting, E> {
+                Ok(IconSetting::File(PathBuf::from(path)))
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, value: bool) -> Result<IconSetting, E> {
+                if value {
+                    Err(E::custom(
+                        "icon = true names no image: give a PNG path, or false for no icon",
+                    ))
+                } else {
+                    Ok(IconSetting::Removed)
+                }
+            }
+        }
+
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for IconSetting {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "IconSetting".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "A PNG path relative to the config file, or false for no icon.",
+            "anyOf": [{ "type": "string" }, { "const": false }]
+        })
+    }
+}
+
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct MediaConfig {
-    /// Path to the game icon PNG (relative to the config file).
+    /// The game icon: a PNG path relative to the config file, or `false` to
+    /// remove the icon. Absent leaves the icon as it is on Roblox.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon: Option<PathBuf>,
+    pub icon: Option<IconSetting>,
 
     /// Up to 10 thumbnail PNG paths, in display order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -220,7 +309,7 @@ impl EnvOverlay {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct MediaOverlay {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon: Option<PathBuf>,
+    pub icon: Option<IconSetting>,
 
     /// `Some(vec)` overrides base thumbnails; `None` means inherit.
     #[serde(skip_serializing_if = "Option::is_none")]

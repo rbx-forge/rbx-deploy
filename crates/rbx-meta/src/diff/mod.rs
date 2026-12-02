@@ -125,6 +125,25 @@ pub enum IconPlan {
         hash: String,
         path: PathBuf,
     },
+    /// Set back the image the lockfile records: the declared file has not
+    /// changed, Roblox holds another icon or none. No upload.
+    Restore { image_id: u64 },
+    /// Remove the icon: the config says `icon = false`.
+    Remove,
+}
+
+impl IconPlan {
+    /// One line for a human, without the leading marker.
+    pub fn describe(&self) -> Option<String> {
+        match self {
+            Self::None => None,
+            Self::Upload { path, .. } => Some(format!("icon: upload {}", path.display())),
+            Self::Restore { image_id } => {
+                Some(format!("icon: set back to image {image_id}, no upload"))
+            }
+            Self::Remove => Some("icon: remove".to_string()),
+        }
+    }
 }
 
 #[derive(Debug, Default)]

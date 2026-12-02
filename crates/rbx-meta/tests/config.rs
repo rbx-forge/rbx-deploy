@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use rbx_meta::config::{
-    Access, Audience, Config, Devices, EnvOverlay, Experience, Game, MediaConfig, MediaOverlay,
-    PrivateServer, ServerFill, SocialLink, SocialLinks, Visibility,
+    Access, Audience, Config, Devices, EnvOverlay, Experience, Game, IconSetting, MediaConfig,
+    MediaOverlay, PrivateServer, ServerFill, SocialLink, SocialLinks, Visibility,
 };
 use tempfile::tempdir;
 
@@ -251,7 +251,7 @@ fn resolve_env_media_overlay_overrides_icon_path() {
 
     let (_, media) = config.resolve_env(Some("dev"));
     assert_eq!(
-        media.icon.as_deref(),
+        media.icon.as_ref().and_then(IconSetting::file),
         Some(std::path::Path::new("dev-icon.png"))
     );
 }
@@ -481,4 +481,39 @@ audience = ["friends"]
         err.contains("[envs.prod]") && err.contains("public"),
         "{err}"
     );
+}
+
+#[test]
+fn icon_false_means_no_icon_and_true_is_refused() {
+    let config: Config = toml::from_str("[media]\nicon = false\n").unwrap();
+    assert_eq!(config.media.icon, Some(IconSetting::Removed));
+
+    let config: Config = toml::from_str("[media]\nicon = \"assets/icon.png\"\n").unwrap();
+    assert_eq!(config.media.icon, Some("assets/icon.png".into()));
+
+    let error = toml::from_str::<Config>("[media]\nicon = true\n").unwrap_err();
+    assert!(error.to_string().contains("false for no icon"), "{error}");
+}
+
+#[test]
+fn icon_false_round_trips_through_toml() {
+    let media = MediaConfig {
+        icon: Some(IconSetting::Removed),
+        ..Default::default()
+    };
+    let text = toml::to_string(&media).unwrap();
+    assert!(text.contains("icon = false"), "{text}");
+}
+
+/// A translation's icon goes through another API, which `icon = false` does
+/// not reach: refused rather than ignored.
+#[test]
+fn icon_false_on_a_translation_is_refused() {
+    let media = MediaConfig {
+        icon: Some(IconSetting::Removed),
+        language_code: Some("fr_fr".into()),
+        ..Default::default()
+    };
+    let error = Config::validate_media_paths(&media, std::path::Path::new(".")).unwrap_err();
+    assert!(error.to_string().contains("fr_fr"), "{error}");
 }

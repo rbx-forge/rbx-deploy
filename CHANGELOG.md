@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`icon = false` removes the experience's icon.** `rbx meta sync` takes the
+  icon off the start place when it has one. Absent still means the icon is
+  not managed. Refused with `language_code`.
+- **A new image in moderation is said.** `sync` notes an uploaded icon or
+  thumbnail that Roblox is still reviewing: players see it once approved.
+
+### Fixed
+
+- **An icon changed on Roblox is no longer missed.** `rbx meta sync` compared
+  the icon with the lockfile only, so an icon replaced or removed in the
+  Creator Hub left the plan empty. It now reads the image the start place
+  holds (`asset:read`, which own media already needs), refuses to write over
+  a change made there, and with `--overwrite-newer` sets the recorded image
+  back without uploading it again. `rbx check` reports it in `meta/live`.
+- **A start place moved in the Creator Hub is caught.** The check that own
+  media goes to the start place ran only when there was something to upload,
+  so with unchanged files `sync` said in sync while the new start place had
+  none of the media. It now runs whenever own media is declared.
+- **`rbx meta pull --accept-remote` downloads a changed icon again.** It
+  recorded the universe id as the icon's image id, because the public
+  thumbnail service names the universe as `targetId`. An icon already
+  downloaded was then never downloaded again. The id now comes from the
+  Assets API, so `pull --accept-remote` needs `asset:read` on its key.
+- **`rbx meta sync` no longer uploads again what `pull --accept-remote`
+  just downloaded.** `pull` left the lockfile's media unmarked, so `sync`
+  read it as an old translation's, planned around it and uploaded the icon
+  and thumbnails from scratch. `pull` now marks it as the experience's own.
+
 ## [0.21.1] - 2026-11-30
 
 ### Fixed

@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::config::{Audience, AvatarScales, ServerFill, SocialLink, Visibility};
-use crate::config::{Devices, MediaConfig, PrivateServer};
+use crate::config::{Devices, IconSetting, MediaConfig, PrivateServer};
 use crate::lockfile::MediaLock;
 use rbx_core::image::{hash_bytes, process_image};
 use serde_json::json;
@@ -825,7 +825,7 @@ mod icon {
         let hash = put_image(dir.path(), "icon.png", RED);
 
         let media = MediaConfig {
-            icon: Some(PathBuf::from("icon.png")),
+            icon: Some(PathBuf::from("icon.png").into()),
             ..MediaConfig::default()
         };
         let media_lock = MediaLockfile {
@@ -851,7 +851,7 @@ mod icon {
         let stale = put_image(dir.path(), "other.png", GREEN);
 
         let media = MediaConfig {
-            icon: Some(PathBuf::from("icon.png")),
+            icon: Some(PathBuf::from("icon.png").into()),
             ..MediaConfig::default()
         };
         let media_lock = MediaLockfile {
@@ -869,7 +869,7 @@ mod icon {
 
         match plan.icon {
             IconPlan::Upload { path, .. } => assert_eq!(path, PathBuf::from("icon.png")),
-            IconPlan::None => panic!("a changed icon must be uploaded"),
+            other => panic!("a changed icon must be uploaded, got {other:?}"),
         }
     }
 
@@ -896,6 +896,122 @@ mod icon {
         )
         .expect("plan");
 
+        assert!(matches!(plan.icon, IconPlan::None));
+    }
+
+    fn recorded(image_id: u64) -> MediaLockfile {
+        MediaLockfile {
+            icon: Some(MediaLock {
+                hash: "h".into(),
+                image_id: Some(image_id),
+            }),
+            ..MediaLockfile::default()
+        }
+    }
+
+    fn declaring(icon: IconSetting) -> MediaConfig {
+        MediaConfig {
+            icon: Some(icon),
+            ..MediaConfig::default()
+        }
+    }
+
+    fn file() -> MediaConfig {
+        declaring(PathBuf::from("icon.png").into())
+    }
+
+    #[test]
+    fn an_icon_roblox_still_holds_needs_nothing() {
+        let r = refresh_icon(IconPlan::None, &file(), &recorded(7), Some(7));
+        assert!(matches!(r.plan, IconPlan::None));
+        assert_eq!(r.newer, None);
+    }
+
+    /// Changed on the Creator Hub, or another start place: the recorded image
+    /// goes back without an upload, and the run says it writes over Roblox.
+    #[test]
+    fn an_icon_changed_on_roblox_is_set_back_and_reported() {
+        let r = refresh_icon(IconPlan::None, &file(), &recorded(7), Some(9));
+        assert!(matches!(r.plan, IconPlan::Restore { image_id: 7 }));
+        assert_eq!(
+            r.newer.as_deref(),
+            Some("icon: lockfile image 7, Roblox image 9")
+        );
+
+        let r = refresh_icon(IconPlan::None, &file(), &recorded(7), None);
+        assert!(matches!(r.plan, IconPlan::Restore { image_id: 7 }));
+        assert_eq!(
+            r.newer.as_deref(),
+            Some("icon: lockfile image 7, Roblox none")
+        );
+    }
+
+    #[test]
+    fn a_new_file_is_uploaded_and_reports_a_change_on_roblox() {
+        let upload = IconPlan::Upload {
+            bytes: vec![1],
+            hash: "new".into(),
+            path: "icon.png".into(),
+        };
+        let r = refresh_icon(upload, &file(), &recorded(7), Some(9));
+        assert!(matches!(r.plan, IconPlan::Upload { .. }));
+        assert!(r.newer.is_some());
+
+        let upload = IconPlan::Upload {
+            bytes: vec![1],
+            hash: "new".into(),
+            path: "icon.png".into(),
+        };
+        let r = refresh_icon(upload, &file(), &recorded(7), Some(7));
+        assert!(matches!(r.plan, IconPlan::Upload { .. }));
+        assert_eq!(r.newer, None, "Roblox holds what was recorded");
+    }
+
+    /// Never synced: the first upload is not a change made on Roblox.
+    #[test]
+    fn a_first_upload_is_not_newer() {
+        let upload = IconPlan::Upload {
+            bytes: vec![1],
+            hash: "new".into(),
+            path: "icon.png".into(),
+        };
+        let r = refresh_icon(upload, &file(), &MediaLockfile::default(), Some(9));
+        assert!(matches!(r.plan, IconPlan::Upload { .. }));
+        assert_eq!(r.newer, None);
+    }
+
+    #[test]
+    fn icon_false_removes_only_an_icon_roblox_holds() {
+        let removed = declaring(IconSetting::Removed);
+
+        let r = refresh_icon(IconPlan::None, &removed, &MediaLockfile::default(), Some(9));
+        assert!(matches!(r.plan, IconPlan::Remove));
+        assert_eq!(r.newer, None, "nothing recorded, so nothing newer");
+
+        let r = refresh_icon(IconPlan::Remove, &removed, &recorded(7), None);
+        assert!(matches!(r.plan, IconPlan::None), "already gone");
+
+        let r = refresh_icon(IconPlan::Remove, &removed, &recorded(7), Some(9));
+        assert!(matches!(r.plan, IconPlan::Remove));
+        assert!(r.newer.is_some(), "image 9 was set on Roblox");
+    }
+
+    /// Against the lockfile alone, as `meta/lockfile` plans: a recorded icon
+    /// is what `false` takes away.
+    #[test]
+    fn icon_false_plans_a_removal_of_a_recorded_icon() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let removed = declaring(IconSetting::Removed);
+        let plan = build_plan(&game(), &removed, &lock(), &recorded(7), dir.path()).expect("plan");
+        assert!(matches!(plan.icon, IconPlan::Remove));
+        let plan = build_plan(
+            &game(),
+            &removed,
+            &lock(),
+            &MediaLockfile::default(),
+            dir.path(),
+        )
+        .expect("plan");
         assert!(matches!(plan.icon, IconPlan::None));
     }
 }

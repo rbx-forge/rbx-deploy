@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use toml_edit::{value, Array, DocumentMut, Item, Table};
 
-use crate::config::{Audience, Genre, ServerFill, SocialLink, Visibility};
+use crate::config::{Audience, Genre, IconSetting, ServerFill, SocialLink, Visibility};
 
 /// The table at `item`, whichever way the file spells it.
 ///
@@ -137,6 +137,17 @@ pub(super) fn set_opt_path(t: &mut Table, key: &str, val: Option<&Path>) {
         Some(p) => set_value(t, key, value(path_to_toml_str(p))),
         None => {
             t.remove(key);
+        }
+    }
+}
+
+/// `icon`: a path, `false` for no icon, or absent.
+pub(super) fn set_icon(t: &mut Table, val: Option<&IconSetting>) {
+    match val {
+        Some(IconSetting::File(p)) => set_value(t, "icon", value(path_to_toml_str(p))),
+        Some(IconSetting::Removed) => set_value(t, "icon", value(false)),
+        None => {
+            t.remove("icon");
         }
     }
 }

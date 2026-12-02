@@ -174,7 +174,7 @@ The most complete public example is [Phoenix-CLI's `ConfigToFile.luau`](https://
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `icon` | path | | Square PNG icon |
+| `icon` | path or `false` | | Square PNG icon. `false` removes the icon; absent leaves it as it is on Roblox |
 | `thumbnails` | path[] | `[]` | Up to 10 PNGs, in display order |
 | `home_thumbnails` | path[] | `[]` | Up to 5 PNGs for the Home Page. See [below](#home-page-thumbnails) |
 | `dir` | path | | Where `pull --accept-remote` saves downloaded media |
@@ -192,7 +192,9 @@ Images are matched by content: renaming or reordering files uploads nothing.
 
 The experience's own icon and thumbnails are the start place's `icon` and `previews` (the `place_id` of the env). `sync` uploads each new image as an asset of the experience's owner, user or group, then sets the icon or writes the whole thumbnail list in one call. Roblox cannot delete an uploaded image: a thumbnail taken off the list stays in the owner's inventory, as it does from the Creator Hub. Players see a new image once moderation approves it.
 
-- `place_id` must be the start place; `sync` refuses before uploading anything otherwise.
+- `place_id` must be the start place; `sync` refuses before writing anything otherwise, also when it has nothing to write, so a start place moved in the Creator Hub is caught.
+- The icon is compared with the image the start place holds. Changed or removed there since the last sync, it is reported and `sync` refuses as for any field changed on Roblox; `--overwrite-newer` sets the recorded image back, without a new upload.
+- `icon = false` removes the icon when the start place has one. It applies to the experience's own icon only: with `language_code`, `sync` refuses it.
 - Each upload is recorded in the lockfile before the call that attaches it, so a run that failed in between reuses the image instead of uploading it again.
 - The thumbnail list on Roblox is read before anything is uploaded. Thumbnails there that the lockfile does not know are kept after the declared ones, and a total above 10 is refused, naming them.
 
