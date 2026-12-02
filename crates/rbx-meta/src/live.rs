@@ -70,7 +70,35 @@ pub async fn compare(
         None,
     );
     let remote = read_remote(&client).await?;
-    Ok(compare_read(&env_lock.game, &remote, client.has_cookie()))
+    let mut report = compare_read(&env_lock.game, &remote, client.has_cookie());
+
+    // The own icon, when the lockfile records one: the image the start place
+    // holds, read as `sync` reads it.
+    let recorded = env_lock
+        .media
+        .icon
+        .as_ref()
+        .and_then(|m| m.image_id)
+        .filter(|_| env_lock.media.written_for.as_deref() == Some("own"));
+    if let Some(recorded) = recorded {
+        match client.get_place_icon().await {
+            Ok(live) => report.differences.extend(compare_icon(recorded, live)),
+            Err(e) => report
+                .not_compared
+                .push(format!("media: icon, which could not be read ({e:#})")),
+        }
+    }
+    Ok(report)
+}
+
+/// The own icon the lockfile records, against the image Roblox holds.
+pub(crate) fn compare_icon(recorded: u64, live: Option<u64>) -> Option<String> {
+    (live != Some(recorded)).then(|| {
+        format!(
+            "icon: lockfile image {recorded}, Roblox {}",
+            live.map_or_else(|| "none".to_string(), |live| format!("image {live}"))
+        )
+    })
 }
 
 /// The comparison itself, apart from the network.
@@ -221,7 +249,7 @@ pub(crate) fn compare_read(lock: &GameLock, remote: &RemoteRead, has_cookie: boo
         "never returned by Roblox: {}",
         WRITE_ONLY.join(", ")
     ));
-    not_compared.push("media: icon and thumbnails".to_string());
+    not_compared.push("media: thumbnails".to_string());
 
     LiveReport {
         differences: c.differences,

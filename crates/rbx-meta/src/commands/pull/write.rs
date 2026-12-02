@@ -386,7 +386,7 @@ pub(super) fn write_social_links_sub(doc: &mut DocumentMut, parent: &str, links:
 
 pub(super) fn write_media_block(doc: &mut DocumentMut, key: &str, media: &MediaConfig) {
     let t = ensure_table(doc, key);
-    set_opt_path(t, "icon", media.icon.as_deref());
+    set_icon(t, media.icon.as_ref());
     set_path_array(t, "thumbnails", &media.thumbnails);
     set_path_array(t, "home_thumbnails", &media.home_thumbnails);
     set_opt_path(t, "dir", media.dir.as_deref());
@@ -485,7 +485,7 @@ pub(super) fn write_media_overlay(doc: &mut DocumentMut, parent: &str, media: &M
         return;
     }
     let t = ensure_subtable_dotted(doc, parent, "media");
-    set_opt_path(t, "icon", media.icon.as_deref());
+    set_icon(t, media.icon.as_ref());
     match &media.thumbnails {
         Some(thumbs) => set_path_array(t, "thumbnails", thumbs),
         None => {
@@ -637,7 +637,7 @@ mod tests {
                 genre: Some(Genre::Adventure),
                 engine_avatar_settings: Some(PathBuf::from("prod-avatar.json")),
                 media: MediaOverlay {
-                    icon: Some(PathBuf::from("assets/prod/icon.png")),
+                    icon: Some(PathBuf::from("assets/prod/icon.png").into()),
                     thumbnails: Some(vec![
                         PathBuf::from("assets/prod/one.png"),
                         PathBuf::from("assets/prod/two.png"),
@@ -697,7 +697,7 @@ mod tests {
                 engine_avatar_settings: Some(PathBuf::from("avatar.json")),
             },
             media: MediaConfig {
-                icon: Some(PathBuf::from("assets/icon.png")),
+                icon: Some(PathBuf::from("assets/icon.png").into()),
                 thumbnails: vec![
                     PathBuf::from("assets/one.png"),
                     PathBuf::from("assets/two.png"),
@@ -889,7 +889,7 @@ visibility = "private"
         let mut config = Config::load(&path).expect("load seed");
         config.game.name = Some("new name".to_string());
         config.game.server_size = Some(25);
-        config.media.icon = Some(PathBuf::from("assets/new-icon.png"));
+        config.media.icon = Some(PathBuf::from("assets/new-icon.png").into());
         config.envs.get_mut("dev").expect("dev overlay").description = Some("dev only".to_string());
 
         write_config_toml(&path, &config).expect("write through the toml_edit mirror");

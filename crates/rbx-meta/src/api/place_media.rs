@@ -64,6 +64,15 @@ fn asset_path(id: u64) -> String {
     format!("assets/{id}")
 }
 
+/// An image Roblox has made from an upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UploadedImage {
+    pub id: u64,
+    /// Still in moderation (`Reviewing`), as every upload measured so far
+    /// was: it can be set now, and players see it once Roblox approves it.
+    pub in_review: bool,
+}
+
 /// Who an uploaded image belongs to. The experience's owner, so that the
 /// place may name it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,14 +151,14 @@ impl RbxClient {
         )
     }
 
-    /// Upload a PNG as an image asset of `creator`, and return its id once
-    /// Roblox has made it.
+    /// Upload a PNG as an image asset of `creator`, and return it once Roblox
+    /// has made it.
     pub async fn upload_image_asset(
         &self,
         png: &[u8],
         creator: &ImageCreator,
         display_name: &str,
-    ) -> Result<u64> {
+    ) -> Result<UploadedImage> {
         let api_key = self.api_key_header()?.to_string();
         let url = self.api_url("/assets/v1/assets");
         let creator = match creator {
@@ -199,20 +208,24 @@ impl RbxClient {
             .wait_for_operation(operation, "the image upload")
             .await?;
 
-        if done
+        let moderation = done
             .pointer("/moderationResult/moderationState")
-            .and_then(Value::as_str)
-            == Some("Rejected")
-        {
+            .and_then(Value::as_str);
+        if moderation == Some("Rejected") {
             bail!("Roblox moderation rejected the image: {done}");
         }
-        done.get("assetId")
+        let id = done
+            .get("assetId")
             .and_then(|id| match id {
                 Value::String(s) => s.parse().ok(),
                 Value::Number(n) => n.as_u64(),
                 _ => None,
             })
-            .with_context(|| format!("the finished image upload names no asset id: {done}"))
+            .with_context(|| format!("the finished image upload names no asset id: {done}"))?;
+        Ok(UploadedImage {
+            id,
+            in_review: moderation == Some("Reviewing"),
+        })
     }
 
     /// Make `image_id` the icon of the place this client writes, which for the
@@ -223,6 +236,64 @@ impl RbxClient {
             "icon": asset_path(image_id),
         });
         self.update_place("icon", request, "the icon").await
+    }
+
+    /// Take the icon off the place this client writes.
+    ///
+    /// An empty `icon` is the removal: measured on a test place on 2026-12-02,
+    /// the operation finished and a read straight after answered `{}`.
+    pub async fn clear_place_icon(&self) -> Result<()> {
+        let request = serde_json::json!({
+            "assetId": self.place_id.to_string(),
+            "icon": "",
+        });
+        self.update_place("icon", request, "the icon").await
+    }
+
+    /// The image the place this client writes holds as its icon, `None` when
+    /// it has none. For the start place, the experience's icon.
+    ///
+    /// Through the Assets API, which answers with what was set, moderated or
+    /// not. Not the public thumbnail service: for an icon, that one names the
+    /// universe as `targetId` rather than the image (measured 2026-12-02).
+    pub async fn get_place_icon(&self) -> Result<Option<u64>> {
+        #[derive(Deserialize)]
+        struct PlaceIcon {
+            #[serde(default)]
+            icon: Option<String>,
+        }
+
+        let api_key = self.api_key_header()?.to_string();
+        let url = self.api_url(&format!(
+            "/assets/v1/assets/{}?readMask=icon",
+            self.place_id
+        ));
+        let response = self
+            .client
+            .get(&url)
+            .header("x-api-key", &api_key)
+            .send()
+            .await?;
+        let status = response.status();
+        let body = response.text().await?;
+        if !status.is_success() {
+            return Err(needs_scope(
+                anyhow::Error::from(ApiError::new(status, body)),
+                "asset:read",
+                "the icon",
+            )
+            .context("reading the experience's icon"));
+        }
+        let parsed: PlaceIcon = serde_json::from_str(&body)
+            .with_context(|| format!("reading the place's icon: {body}"))?;
+        match parsed.icon.as_deref() {
+            None | Some("") => Ok(None),
+            Some(path) => path
+                .strip_prefix("assets/")
+                .and_then(|id| id.parse().ok())
+                .map(Some)
+                .with_context(|| format!("the place's icon is not an image asset path: {path}")),
+        }
     }
 
     /// The place's previews: the experience page's thumbnails, in order.

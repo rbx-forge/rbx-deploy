@@ -53,18 +53,19 @@ Read Roblox, send the fields where it differs from the config, and record each c
 | `--overwrite-newer` | Replace what was changed on Roblox since your last sync or pull |
 
 !!! warning "A change made on Roblox is not overwritten silently"
-    If Roblox holds another value than the lockfile recorded (an edit on the Creator Hub, a sync from another branch or machine) and the config would replace it, `sync` shows the plan and refuses, a dry run included. `rbx meta pull` brings those values in; `--overwrite-newer` replaces them.
+    If Roblox holds another value than the lockfile recorded (an edit on the Creator Hub, a sync from another branch or machine) and the config would replace it, `sync` shows the plan and refuses, a dry run included. `rbx meta pull` brings those values in (`--accept-remote` for the icon); `--overwrite-newer` replaces them. For the icon, that sets the recorded image back without uploading it again.
 
 What the plan compares the config with:
 
-- **Roblox**, for every field it returns. A field unset in both the config and the lockfile is not managed: `sync` never writes it, and never removes a social link or private servers that neither file mentions.
-- **The lockfile**, for the cookie-only fields when no cookie is given, for the fields Roblox returns from no endpoint (`permissions`, the avatar scales and asset overrides, `engine_avatar_settings`), and for the media, by content hash.
+- **Roblox**, for every field it returns, and for the experience's own icon: the image the start place holds. A field unset in both the config and the lockfile is not managed: `sync` never writes it, and never removes a social link or private servers that neither file mentions.
+- **The lockfile**, for the cookie-only fields when no cookie is given, for the fields Roblox returns from no endpoint (`permissions`, the avatar scales and asset overrides, `engine_avatar_settings`), and for the files of the icon and thumbnails, by content hash.
 
 Checked before anything is sent:
 
 - a private server price of `0` or at least `10`, and a paid one only on a public experience;
 - `audience` with `limited` only;
 - every media file exists;
+- the env's `place_id` is the start place, when it declares own media;
 - the session, when a cookie field is in the plan.
 
 The lockfile is saved after every successful call, so an interrupted sync resumes where it stopped. Icons and thumbnails are uploaded only when their content changed.

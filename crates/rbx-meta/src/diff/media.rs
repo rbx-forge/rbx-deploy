@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use crate::config::MediaConfig;
+use crate::config::{IconSetting, MediaConfig};
 use crate::lockfile::MediaLockfile;
 use rbx_core::image::{hash_bytes, process_image};
 
@@ -16,8 +16,18 @@ pub(crate) fn build_icon_plan(
     media_lock: &MediaLockfile,
     config_dir: &Path,
 ) -> Result<IconPlan> {
-    let Some(icon) = &media.icon else {
-        return Ok(IconPlan::None);
+    let icon = match &media.icon {
+        None => return Ok(IconPlan::None),
+        // Against the lockfile alone: the icon it records is what a removal
+        // would take away. `refresh_icon` corrects this with what Roblox holds.
+        Some(IconSetting::Removed) => {
+            return Ok(if media_lock.icon.is_some() {
+                IconPlan::Remove
+            } else {
+                IconPlan::None
+            })
+        }
+        Some(IconSetting::File(icon)) => icon,
     };
 
     let path = config_dir.join(icon);
@@ -34,6 +44,55 @@ pub(crate) fn build_icon_plan(
         hash,
         path: icon.clone(),
     })
+}
+
+/// The own icon's plan, brought up to date with the icon Roblox holds now.
+#[derive(Debug)]
+pub(crate) struct RefreshedIcon {
+    pub plan: IconPlan,
+    /// The icon was changed on Roblox since the lockfile recorded it, and the
+    /// plan writes over it: one line, spelled as the other fields' are.
+    pub newer: Option<String>,
+}
+
+/// Bring the experience's own icon plan up to date with `live`, the image the
+/// start place holds now (`None`: no icon).
+///
+/// `build_icon_plan` compares the config with the lockfile, so an icon changed
+/// on the Creator Hub, or a start place that holds another one, looked in
+/// sync. The rule is the other fields' (see [`crate::refresh`]): Roblox is
+/// what the plan writes against, and the lockfile tells a change made there,
+/// which the run refuses to write over unless asked.
+pub(crate) fn refresh_icon(
+    plan: IconPlan,
+    media: &MediaConfig,
+    lock: &MediaLockfile,
+    live: Option<u64>,
+) -> RefreshedIcon {
+    let locked = lock.icon.as_ref().and_then(|m| m.image_id);
+    let plan = match (&media.icon, plan) {
+        (None, plan) => plan,
+        (Some(IconSetting::Removed), _) => match live {
+            Some(_) => IconPlan::Remove,
+            None => IconPlan::None,
+        },
+        // A changed file is uploaded whatever Roblox holds.
+        (Some(IconSetting::File(_)), plan @ IconPlan::Upload { .. }) => plan,
+        (Some(IconSetting::File(_)), plan) => match locked {
+            Some(id) if live != Some(id) => IconPlan::Restore { image_id: id },
+            Some(_) => IconPlan::None,
+            // Nothing recorded to set back: the plan stands as built.
+            None => plan,
+        },
+    };
+    let newer = match locked {
+        Some(id) if live != Some(id) && !matches!(plan, IconPlan::None) => Some(format!(
+            "icon: lockfile image {id}, Roblox {}",
+            live.map_or_else(|| "none".to_string(), |live| format!("image {live}"))
+        )),
+        _ => None,
+    };
+    RefreshedIcon { plan, newer }
 }
 
 pub(crate) fn build_thumbnail_plan(

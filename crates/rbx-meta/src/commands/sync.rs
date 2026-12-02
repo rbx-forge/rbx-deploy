@@ -4,9 +4,9 @@ use colored::Colorize;
 use crate::api::activation::{audience_names, audience_to_write};
 use crate::api::RbxClient;
 use crate::commands::pull::{read_remote, RemoteRead};
-use crate::config::{Access, Config, Game, MediaConfig, MediaSet};
+use crate::config::{Access, Config, Game, IconSetting, MediaConfig, MediaSet};
 use crate::ctx::MetaCtx;
-use crate::diff::{build_plan, desired_order, IconPlan, SyncPlan};
+use crate::diff::{build_plan, desired_order, refresh_icon, IconPlan, SyncPlan};
 use crate::lockfile::{
     GameLock, Lockfile, MediaLock, MediaLockfile, DEFAULT_ENV, LOCKFILE_NAME, LOCKFILE_VERSION,
 };
@@ -43,6 +43,10 @@ trait Roblox {
         media: &MediaConfig,
         cookie: Option<&str>,
     ) -> Result<RemoteRead>;
+
+    /// The image the place holds as its icon, `None` for no icon. Read only
+    /// for the experience's own media with an icon declared.
+    async fn place_icon(&self, universe_id: u64, place_id: u64) -> Result<Option<u64>>;
 }
 
 struct Live {
@@ -66,6 +70,19 @@ impl Roblox for Live {
             media.language_code.clone(),
         );
         read_remote(&client).await
+    }
+
+    async fn place_icon(&self, universe_id: u64, place_id: u64) -> Result<Option<u64>> {
+        RbxClient::new(
+            self.api_key.clone(),
+            None,
+            universe_id,
+            place_id,
+            true,
+            None,
+        )
+        .get_place_icon()
+        .await
     }
 }
 
@@ -168,19 +185,46 @@ async fn run_with(
         }
 
         let mut plan = build_plan(&game, &media, &seen, &lock_media, &config_dir)?;
+        let mut newer = newer;
+
+        // Own media goes on the start place. Refused here, before anything is
+        // written, when the env's place is another one: the universe read
+        // above names it. Whenever media is declared, and not only when there
+        // is something to write: a start place moved on the Creator Hub left
+        // the plan empty, and the run said in sync while the experience page
+        // showed none of it.
+        if target == MediaSet::Own && has_media {
+            check_start_place(&remote.universe, *universe_id, *place_id)?;
+        }
+
+        // The own icon, against what the start place holds now. Read through
+        // the key, which own media needs with `asset:read` anyway.
+        let mut drop_recorded_icon = false;
+        if target == MediaSet::Own && media.icon.is_some() {
+            let live = roblox
+                .place_icon(*universe_id, *place_id)
+                .await
+                .context("reading the icon Roblox holds, to plan against it")?;
+            let icon = std::mem::take(&mut plan.icon);
+            let refreshed = refresh_icon(icon, &media, &lock_media, live);
+            plan.icon = refreshed.plan;
+            newer.extend(refreshed.newer);
+            // `icon = false` already holds on Roblox: a recorded image no
+            // longer describes anything there.
+            drop_recorded_icon = matches!(media.icon, Some(IconSetting::Removed))
+                && live.is_none()
+                && lock_media.icon.is_some();
+        }
+        if drop_recorded_icon && !dry_run {
+            lockfile.env_mut(env).media.icon = None;
+            lockfile.save(&lockfile_path)?;
+        }
         plan.visibility_audience = plan
             .visibility_change
             .as_ref()
             .zip(remote.audiences.as_deref())
             .filter(|(target, audiences)| audience_to_write(target, audiences).is_some())
             .map(|(_, audiences)| audiences.to_vec());
-
-        // Own media goes on the start place. Refused here, before anything is
-        // written, when the env's place is another one: the universe read
-        // above names the start place.
-        if target == MediaSet::Own && plan.has_media_work() {
-            check_start_place(&remote.universe, *universe_id, *place_id)?;
-        }
 
         // Whether a cookie will be there for an audience the key cannot
         // write, asked now so the plan can say which of the two happens.
@@ -747,6 +791,22 @@ async fn apply_plan(
         println!("  {} icon set (image_id: {image_id})", "✓".green());
     }
 
+    // The own icon, set back to the recorded image: no upload.
+    if let (IconPlan::Restore { image_id }, true) = (&plan.icon, own) {
+        println!("\n{} icon to image {image_id}...", "Setting".cyan().bold());
+        client.set_place_icon(*image_id).await?;
+        println!("  {} icon set (image_id: {image_id})", "✓".green());
+    }
+
+    // The own icon, removed.
+    if let (IconPlan::Remove, true) = (&plan.icon, own) {
+        println!("\n{} icon...", "Removing".cyan().bold());
+        client.clear_place_icon().await?;
+        lockfile.env_mut(env).media.icon = None;
+        lockfile.save(lockfile_path)?;
+        println!("  {} icon removed", "✓".green());
+    }
+
     // A translation's icon.
     if let (IconPlan::Upload { bytes, hash, path }, None) = (&plan.icon, &owner) {
         println!("\n{} icon: {}", "Uploading".cyan().bold(), path.display());
@@ -881,10 +941,17 @@ async fn upload_once(
         println!("  Reusing image {image_id}, uploaded by an earlier run");
         return Ok(image_id);
     }
-    let image_id = client
+    let image = client
         .upload_image_asset(upload.bytes, owner, upload.name)
         .await
         .with_context(|| format!("uploading the {}", upload.name.to_lowercase()))?;
+    let image_id = image.id;
+    if image.in_review {
+        println!(
+            "  {} image {image_id} is in moderation: players see it once Roblox approves it",
+            "·".dimmed()
+        );
+    }
     lockfile.env_mut(env).media.uploaded.push(MediaLock {
         hash: upload.hash.to_string(),
         image_id: Some(image_id),
@@ -1321,7 +1388,8 @@ fn declared_hashes<'a>(
     use crate::diff::ThumbSlot;
     let icon = match &plan.icon {
         IconPlan::Upload { hash, .. } => Some(hash.as_str()),
-        IconPlan::None => lock.icon.as_ref().map(|m| m.hash.as_str()),
+        IconPlan::None | IconPlan::Restore { .. } => lock.icon.as_ref().map(|m| m.hash.as_str()),
+        IconPlan::Remove => None,
     };
     plan.thumbnails
         .slots
@@ -1403,6 +1471,11 @@ fn print_plan(plan: &SyncPlan, env: &str, has_cookie: bool) {
 
     match &plan.icon {
         IconPlan::None => {}
+        IconPlan::Restore { .. } | IconPlan::Remove => {
+            if let Some(line) = plan.icon.describe() {
+                println!("\n  {} {line}", "▸".cyan());
+            }
+        }
         IconPlan::Upload { path, bytes, .. } => {
             println!(
                 "\n  {} icon: upload {}",
@@ -1575,6 +1648,10 @@ mod canned {
             _cookie: Option<&str>,
         ) -> Result<RemoteRead> {
             Ok((self.0)(universe_id))
+        }
+
+        async fn place_icon(&self, _universe_id: u64, _place_id: u64) -> Result<Option<u64>> {
+            Ok(None)
         }
     }
 
@@ -2376,6 +2453,97 @@ mod ordering_tests {
         assert_eq!(media.icon.and_then(|m| m.image_id), Some(777));
         assert!(media.uploaded.is_empty(), "attached, so no longer pending");
         // `expect(1)` on the upload checks there was no second one.
+    }
+
+    /// A PATCH of the icon that answers a finished operation, expected once.
+    async fn icon_patch(server: &MockServer) {
+        Mock::given(wiremock::matchers::method("PATCH"))
+            .and(wiremock::matchers::path(format!(
+                "/assets/v1/assets/{PLACE}"
+            )))
+            .and(wiremock::matchers::query_param("updateMask", "icon"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "path": "operations/icon", "done": true, "response": {}
+            })))
+            .expect(1)
+            .mount(server)
+            .await;
+    }
+
+    /// The JSON `request` part of the icon PATCH the server received.
+    async fn patched_icon(server: &MockServer) -> serde_json::Value {
+        let requests = server.received_requests().await.expect("recorded");
+        let patch = requests
+            .iter()
+            .find(|r| r.method.as_str() == "PATCH")
+            .expect("an icon PATCH");
+        let body = String::from_utf8_lossy(&patch.body).to_string();
+        let start = body.find('{').expect("a JSON part");
+        let end = body.rfind('}').expect("a JSON part");
+        serde_json::from_str(&body[start..=end]).expect("JSON")
+    }
+
+    fn recorded_icon(image_id: u64) -> Lockfile {
+        let mut lockfile = Lockfile::default();
+        let media = &mut lockfile.env_mut("test").media;
+        media.written_for = Some(MediaSet::Own.lock_key());
+        media.icon = Some(MediaLock {
+            hash: "icon-hash".into(),
+            image_id: Some(image_id),
+        });
+        lockfile
+    }
+
+    /// The recorded image goes back on the place, and nothing is uploaded.
+    #[tokio::test]
+    async fn a_restored_icon_is_set_without_an_upload() {
+        let server = MockServer::start().await;
+        own_media_universe(&server, PLACE).await;
+        image_upload(&server, "777", 0).await;
+        icon_patch(&server).await;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut lockfile = recorded_icon(777);
+        let plan = SyncPlan {
+            icon: IconPlan::Restore { image_id: 777 },
+            ..SyncPlan::default()
+        };
+
+        apply_with_key(&server, &plan, &mut lockfile, &dir)
+            .await
+            .expect("restored");
+
+        let sent = patched_icon(&server).await;
+        assert_eq!(sent["icon"], json!("assets/777"));
+        assert_eq!(
+            lockfile
+                .env_view("test")
+                .media
+                .icon
+                .and_then(|m| m.image_id),
+            Some(777)
+        );
+    }
+
+    /// `icon = false`: the icon is taken off, and the lockfile forgets it.
+    #[tokio::test]
+    async fn a_removed_icon_is_cleared_and_forgotten() {
+        let server = MockServer::start().await;
+        own_media_universe(&server, PLACE).await;
+        icon_patch(&server).await;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut lockfile = recorded_icon(777);
+        let plan = SyncPlan {
+            icon: IconPlan::Remove,
+            ..SyncPlan::default()
+        };
+
+        apply_with_key(&server, &plan, &mut lockfile, &dir)
+            .await
+            .expect("removed");
+
+        let sent = patched_icon(&server).await;
+        assert_eq!(sent["icon"], json!(""));
+        assert_eq!(lockfile.env_view("test").media.icon, None);
     }
 
     /// Own media written to a place that is not the start place would never

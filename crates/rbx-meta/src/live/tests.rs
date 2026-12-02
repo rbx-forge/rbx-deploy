@@ -220,3 +220,16 @@ fn a_changed_audience_is_compared_when_both_sides_are_limited() {
     assert_eq!(report.differences.len(), 1, "{:?}", report.differences);
     assert!(report.differences[0].starts_with("audience:"));
 }
+
+#[test]
+fn an_icon_changed_or_removed_on_roblox_is_a_difference() {
+    assert_eq!(compare_icon(7, Some(7)), None);
+    assert_eq!(
+        compare_icon(7, Some(9)).as_deref(),
+        Some("icon: lockfile image 7, Roblox image 9")
+    );
+    assert_eq!(
+        compare_icon(7, None).as_deref(),
+        Some("icon: lockfile image 7, Roblox none")
+    );
+}
