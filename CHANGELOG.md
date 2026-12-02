@@ -35,7 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`rbx meta sync` no longer uploads again what `pull --accept-remote`
   just downloaded.** `pull` left the lockfile's media unmarked, so `sync`
   read it as an old translation's, planned around it and uploaded the icon
-  and thumbnails from scratch. `pull` now marks it as the experience's own.
+  and thumbnails from scratch. `pull` now marks it with the set it read:
+  the experience's own, or the `language_code` translation.
+- **`rbx meta pull --accept-remote` no longer records a placeholder.** With
+  no thumbnail, Roblox's public service answers a generated image whose id
+  is the place, which `pull` recorded as a thumbnail and `sync` would have
+  written into the experience's thumbnail list. With no icon, it downloaded
+  the default image as the icon. Both are now read as nothing there.
 
 ## [0.21.1] - 2026-11-30
 

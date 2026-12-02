@@ -85,7 +85,9 @@ struct IconEntry {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ThumbnailGroup {
-    thumbnails: Vec<ThumbnailEntry>,
+    /// `null` with `defaults=false` and no thumbnail.
+    #[serde(default)]
+    thumbnails: Option<Vec<ThumbnailEntry>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -352,7 +354,7 @@ impl RbxClient {
                 .collect());
         }
         let url = format!(
-            "https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds={}&size=768x432&format=Png&countPerUniverse=10",
+            "https://thumbnails.roblox.com/v1/games/multiget/thumbnails?universeIds={}&size=768x432&format=Png&countPerUniverse=10&defaults=false",
             self.universe_id
         );
         let mut req = self.client.get(&url);
@@ -365,6 +367,10 @@ impl RbxClient {
         if !status.is_success() {
             return Err(roblox_error(status, &body).context("reading from the thumbnails service"));
         }
+        // `defaults=false`: with no thumbnail, the service otherwise answers a
+        // generated image whose `targetId` is the place, not an image asset
+        // (measured 2026-12-02). Recorded as a thumbnail, `sync` would write
+        // that place id into the start place's `previews`.
         let parsed: ThumbnailServiceResponse<ThumbnailGroup> = serde_json::from_str(&body)
             .map_err(|e| {
                 anyhow::anyhow!("Failed to parse thumbnails response: {}\nBody: {}", e, body)
@@ -374,6 +380,7 @@ impl RbxClient {
         };
         Ok(group
             .thumbnails
+            .unwrap_or_default()
             .into_iter()
             .filter_map(|t| {
                 t.image_url.map(|url| RemoteMedia {
@@ -452,6 +459,18 @@ mod tests {
     use serde_json::json;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// What `defaults=false` answers for a universe with no thumbnail
+    /// (measured 2026-12-02): `null`, read as no thumbnail.
+    #[test]
+    fn no_thumbnail_is_null_with_defaults_off() {
+        let parsed: super::ThumbnailServiceResponse<super::ThumbnailGroup> =
+            serde_json::from_value(
+                json!({ "data": [{ "universeId": 1, "error": null, "thumbnails": null }] }),
+            )
+            .unwrap();
+        assert!(parsed.data[0].thumbnails.is_none());
+    }
 
     const UNIVERSE: u64 = 66778899001;
 
