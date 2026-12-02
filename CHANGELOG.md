@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-02
+
+### Upgrading
+
+`rbx meta pull --accept-remote` and the `meta/live` row of `rbx check` read
+the experience's icon through the Assets API: their key needs `asset:read`,
+which `rbx meta sync` already needed for own media. Without it, `pull` skips
+the icon with a note and `rbx check` lists it as not compared.
+
 ### Added
 
 - **`icon = false` removes the experience's icon.** `rbx meta sync` takes the
@@ -1717,7 +1726,8 @@ as. The cookie is never written to disk. See `docs/cookie.md`.
 documented field names and a `schema_version`. Ids are strings, prices are
 numbers, and an optional field is absent rather than null.
 
-[Unreleased]: https://github.com/rbx-forge/rbx-deploy/compare/v0.21.1...HEAD
+[Unreleased]: https://github.com/rbx-forge/rbx-deploy/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.21.1...v0.22.0
 [0.21.1]: https://github.com/rbx-forge/rbx-deploy/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/rbx-forge/rbx-deploy/compare/v0.20.0...v0.20.1
