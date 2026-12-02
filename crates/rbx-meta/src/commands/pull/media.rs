@@ -33,18 +33,16 @@ pub(super) async fn download_media(
         dir_rel.clone()
     };
 
-    // What is downloaded is the experience's own media: the public reads
-    // below serve it whatever `language_code` says. The section is claimed for
-    // it, as `sync` claims it before writing. Left unmarked, `sync` read the
-    // ids recorded here as an old translation's, planned around them and
-    // uploaded everything again.
+    // The section is claimed for the set this env reads, as `sync` claims it
+    // before writing. Left unmarked, `sync` read the ids recorded here as an
+    // old translation's, planned around them and uploaded everything again.
+    let target = client.media_target();
     {
-        let own = MediaSet::Own;
         let section = &mut lockfile.env_mut(env).media;
-        if !section.belongs_to(&own) {
+        if !section.belongs_to(&target) {
             *section = section.without_language_set();
         }
-        section.written_for = Some(own.lock_key());
+        section.written_for = Some(target.lock_key());
         lockfile.save(lockfile_path)?;
     }
 
@@ -54,11 +52,27 @@ pub(super) async fn download_media(
     let prior_media = lockfile.env_view(env).media.clone();
 
     // Icon. The public thumbnail service serves the image, and names the
-    // universe as its `targetId`, not the image (measured 2026-12-02): the
-    // image id comes from the Assets API, as `sync` reads it.
-    match client.fetch_icon().await? {
-        Some(RemoteMedia { image_url, .. }) => {
-            let image_id = client.get_place_icon().await?;
+    // universe as its `targetId`, not the image (measured 2026-12-02). The own
+    // icon's image id comes from the Assets API, as `sync` reads it, which is
+    // also what says there is none: the service then serves a default image.
+    let remote_icon = match client.fetch_icon().await? {
+        Some(RemoteMedia {
+            target_id,
+            image_url,
+        }) => {
+            if target == MediaSet::Own {
+                client
+                    .get_place_icon()
+                    .await?
+                    .map(|id| (Some(id), image_url))
+            } else {
+                Some((Some(target_id), image_url))
+            }
+        }
+        None => None,
+    };
+    match remote_icon {
+        Some((image_id, image_url)) => {
             let effective = effective_media(config, env);
             // Prefer the env's explicit overlay path; fall back to base only in
             // single-env mode; otherwise default to assets/<env>/icon.png so
