@@ -20,6 +20,10 @@ pub(crate) fn build_icon_plan(
         None => return Ok(IconPlan::None),
         // Against the lockfile alone: the icon it records is what a removal
         // would take away. `refresh_icon` corrects this with what Roblox holds.
+        // `false` reaches the experience's own icon only. A translation env
+        // inherits it from `[media]` and cannot unset it in an overlay, so it
+        // is not refused there: the translation's icon is left as it is.
+        Some(IconSetting::Removed) if media.language_code.is_some() => return Ok(IconPlan::None),
         Some(IconSetting::Removed) => {
             return Ok(if media_lock.icon.is_some() {
                 IconPlan::Remove

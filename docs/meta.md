@@ -87,6 +87,8 @@ Write live metadata into the config and lockfile, preserving comments.
 
 With an env, downloads go to `<media.dir>/<env>/` and the paths are written to that env's overlay, so envs never overwrite each other's files. Downloads are what Roblox serves now (512x512 icon, 768x432 thumbnails), not necessarily the original upload. An image already downloaded and unchanged is skipped.
 
+The experience's icon is read through the Assets API (`asset:read`). With no icon on Roblox, `icon = false` is written where the config named a file, so the next `sync` does not upload it again. An icon still in moderation is not downloaded: `pull` says so, and a later `pull` brings it in.
+
 A social link or private servers that Roblox no longer has are removed from the env's overlay. When `[game]` declares them, they apply to every env and an overlay cannot unset a key: the file is left as it is, `pull` says so, and the next `sync` sets them again. Remove them from `[game]` to keep them off.
 
 ### Per-tool flags

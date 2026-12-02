@@ -80,6 +80,30 @@ struct ThumbnailServiceResponse<T> {
 struct IconEntry {
     target_id: u64,
     image_url: Option<String>,
+    #[serde(default)]
+    state: Option<String>,
+}
+
+/// The icon as the public thumbnail service serves it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServedIcon {
+    /// The universe, for an icon: not the image (measured 2026-12-02).
+    pub target_id: u64,
+    /// `None` while there is nothing to serve yet.
+    pub image_url: Option<String>,
+    /// `Completed` once the image is served; anything else (in review,
+    /// pending) means `image_url` may be the previous image or a placeholder.
+    pub state: Option<String>,
+}
+
+impl ServedIcon {
+    /// The URL, when the service says the image it serves is the current one.
+    pub fn completed_url(&self) -> Option<&str> {
+        match self.state.as_deref() {
+            Some("Completed") => self.image_url.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -308,7 +332,7 @@ impl RbxClient {
 
     /// Fetch the current icon URL via the public thumbnails service.
     /// Returns `None` if the universe has no icon.
-    pub async fn fetch_icon(&self) -> Result<Option<RemoteMedia>> {
+    pub async fn fetch_icon(&self) -> Result<Option<ServedIcon>> {
         let url = format!(
             "https://thumbnails.roblox.com/v1/games/icons?universeIds={}&size=512x512&format=Png&isCircular=false",
             self.universe_id
@@ -325,11 +349,10 @@ impl RbxClient {
         }
         let parsed: ThumbnailServiceResponse<IconEntry> = serde_json::from_str(&body)
             .map_err(|e| anyhow::anyhow!("Failed to parse icon response: {}\nBody: {}", e, body))?;
-        Ok(parsed.data.into_iter().next().and_then(|e| {
-            e.image_url.map(|url| RemoteMedia {
-                target_id: e.target_id,
-                image_url: url,
-            })
+        Ok(parsed.data.into_iter().next().map(|e| ServedIcon {
+            target_id: e.target_id,
+            image_url: e.image_url,
+            state: e.state,
         }))
     }
 

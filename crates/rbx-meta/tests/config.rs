@@ -505,15 +505,14 @@ fn icon_false_round_trips_through_toml() {
     assert!(text.contains("icon = false"), "{text}");
 }
 
-/// A translation's icon goes through another API, which `icon = false` does
-/// not reach: refused rather than ignored.
+/// A translation env inherits `icon = false` from `[media]` and has no way to
+/// unset it, so it is accepted there.
 #[test]
-fn icon_false_on_a_translation_is_refused() {
+fn icon_false_on_a_translation_is_accepted() {
     let media = MediaConfig {
         icon: Some(IconSetting::Removed),
         language_code: Some("fr_fr".into()),
         ..Default::default()
     };
-    let error = Config::validate_media_paths(&media, std::path::Path::new(".")).unwrap_err();
-    assert!(error.to_string().contains("fr_fr"), "{error}");
+    Config::validate_media_paths(&media, std::path::Path::new(".")).unwrap();
 }
