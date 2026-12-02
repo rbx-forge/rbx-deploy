@@ -194,7 +194,7 @@ The experience's own icon and thumbnails are the start place's `icon` and `previ
 
 - `place_id` must be the start place; `sync` refuses before writing anything otherwise, also when it has nothing to write, so a start place moved in the Creator Hub is caught.
 - The icon is compared with the image the start place holds. Changed or removed there since the last sync, it is reported and `sync` refuses as for any field changed on Roblox; `--overwrite-newer` sets the recorded image back, without a new upload.
-- `icon = false` removes the icon when the start place has one. It applies to the experience's own icon only: with `language_code`, `sync` refuses it.
+- `icon = false` removes the icon when the start place has one. It applies to the experience's own icon only: an env with `language_code` leaves its translation's icon as it is.
 - Each upload is recorded in the lockfile before the call that attaches it, so a run that failed in between reuses the image instead of uploading it again.
 - The thumbnail list on Roblox is read before anything is uploaded. Thumbnails there that the lockfile does not know are kept after the declared ones, and a total above 10 is refused, naming them.
 

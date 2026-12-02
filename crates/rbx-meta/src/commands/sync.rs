@@ -537,11 +537,21 @@ fn report_newer(ctx: &MetaCtx<'_>, planned: &[PlannedEnv], overwrite_newer: bool
         .and(planned.first())
         .map(|p| format!("--universe-id {} --place-id {}", p.universe_id, p.place_id));
 
+    // Plain `pull` leaves the media alone: an icon is brought in by
+    // `--accept-remote`, which downloads it.
+    let pull = if changed
+        .iter()
+        .any(|newer| newer.values.iter().any(|v| v.starts_with("icon:")))
+    {
+        "rbx meta pull --accept-remote"
+    } else {
+        "rbx meta pull"
+    };
     newer::report(
         &changed,
         overwrite_newer,
         &ctx.config,
-        &newer::pull_hint_for("rbx meta pull", &envs, DEFAULT_ENV, by_id.as_deref()),
+        &newer::pull_hint_for(pull, &envs, DEFAULT_ENV, by_id.as_deref()),
     )
 }
 
@@ -758,7 +768,9 @@ async fn apply_plan(
     // The experience's own media: the owner the images belong to, read once,
     // after checking the env's place is the start place. Before any upload.
     let own = client.media_target() == MediaSet::Own;
-    let owner = if own && plan.has_media_work() {
+    // Only an upload needs it: a restore or a removal names no new image.
+    let uploads = matches!(plan.icon, IconPlan::Upload { .. }) || !plan.thumbnails.is_empty();
+    let owner = if own && uploads {
         Some(client.own_media_owner().await?)
     } else {
         None

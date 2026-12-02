@@ -538,13 +538,6 @@ impl Config {
     /// Validate that referenced icon/thumbnail paths exist on disk. Call after
     /// resolving the env so per-env media overrides are honored.
     pub fn validate_media_paths(media: &MediaConfig, config_dir: &Path) -> Result<()> {
-        if let (Some(IconSetting::Removed), Some(code)) = (&media.icon, &media.language_code) {
-            bail!(
-                "icon = false removes the experience's own icon, and this env writes the {code} \
-                 translation, whose icon rbx meta does not remove. Leave icon unset for \
-                 this env."
-            );
-        }
         if let Some(icon) = media.icon.as_ref().and_then(IconSetting::file) {
             let full = config_dir.join(icon);
             if !full.exists() {

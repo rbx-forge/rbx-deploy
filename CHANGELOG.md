@@ -11,7 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`icon = false` removes the experience's icon.** `rbx meta sync` takes the
   icon off the start place when it has one. Absent still means the icon is
-  not managed. Refused with `language_code`.
+  not managed. An env with `language_code` leaves its translation's icon as
+  it is. `rbx meta pull --accept-remote` writes `icon = false` when Roblox
+  has no icon and the config named a file, so the next `sync` does not put
+  it back.
 - **A new image in moderation is said.** `sync` notes an uploaded icon or
   thumbnail that Roblox is still reviewing: players see it once approved.
 

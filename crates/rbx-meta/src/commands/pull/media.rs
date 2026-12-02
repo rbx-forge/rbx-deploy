@@ -5,11 +5,24 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use colored::Colorize;
 
-use crate::api::media::RemoteMedia;
+use crate::api::media::{RemoteMedia, ServedIcon};
 use crate::api::RbxClient;
 use crate::config::{Config, IconSetting, MediaConfig, MediaSet};
 use crate::lockfile::{Lockfile, MediaLock, DEFAULT_ENV};
 use rbx_core::image::{hash_bytes, process_bytes};
+
+/// What `pull` does with the icon.
+enum IconPull {
+    /// Download the image, recorded under `image_id`.
+    Download {
+        image_id: Option<u64>,
+        image_url: String,
+    },
+    /// Roblox has no icon.
+    NoIcon,
+    /// Leave the icon as recorded, for the reason given.
+    Skip(String),
+}
 
 pub(super) async fn download_media(
     client: &RbxClient,
@@ -55,24 +68,48 @@ pub(super) async fn download_media(
     // universe as its `targetId`, not the image (measured 2026-12-02). The own
     // icon's image id comes from the Assets API, as `sync` reads it, which is
     // also what says there is none: the service then serves a default image.
-    let remote_icon = match client.fetch_icon().await? {
-        Some(RemoteMedia {
-            target_id,
-            image_url,
-        }) => {
-            if target == MediaSet::Own {
-                client
-                    .get_place_icon()
-                    .await?
-                    .map(|id| (Some(id), image_url))
-            } else {
-                Some((Some(target_id), image_url))
-            }
+    let served = client.fetch_icon().await?;
+    let icon_pull = if target == MediaSet::Own {
+        match client.get_place_icon().await {
+            // Not fatal: the thumbnails and the config still come in.
+            Err(e) => IconPull::Skip(format!("it could not be read ({e:#})")),
+            Ok(None) => IconPull::NoIcon,
+            // The id and the bytes come from two services. While a new image
+            // is in review the thumbnail service may still serve the previous
+            // one, and recording that pair would keep it forever: an image id
+            // already recorded is never downloaded again.
+            Ok(Some(id)) => match served.as_ref().and_then(ServedIcon::completed_url) {
+                Some(url) => IconPull::Download {
+                    image_id: Some(id),
+                    image_url: url.to_string(),
+                },
+                None => IconPull::Skip(format!(
+                    "image {id} is not served yet ({}); pull again once Roblox approves it",
+                    served
+                        .as_ref()
+                        .and_then(|s| s.state.as_deref())
+                        .unwrap_or("no state")
+                )),
+            },
         }
-        None => None,
+    } else {
+        match served {
+            Some(ServedIcon {
+                target_id,
+                image_url: Some(image_url),
+                ..
+            }) => IconPull::Download {
+                image_id: Some(target_id),
+                image_url,
+            },
+            _ => IconPull::NoIcon,
+        }
     };
-    match remote_icon {
-        Some((image_id, image_url)) => {
+    match icon_pull {
+        IconPull::Download {
+            image_id,
+            image_url,
+        } => {
             let effective = effective_media(config, env);
             // Prefer the env's explicit overlay path; fall back to base only in
             // single-env mode; otherwise default to assets/<env>/icon.png so
@@ -141,10 +178,33 @@ pub(super) async fn download_media(
                 println!("  {} saved to {}", "✓".green(), icon_full.display());
             }
         }
-        None => {
+        IconPull::NoIcon => {
             println!("\n{} no icon on Roblox", "✗".dimmed());
             lockfile.env_mut(env).media.icon = None;
             lockfile.save(lockfile_path)?;
+            // The config says so too, or the next sync would upload its file
+            // again with nothing recorded to tell it was removed on purpose.
+            // Only the own icon: `false` does not reach a translation's.
+            let declares_file = effective_media(config, env)
+                .icon
+                .as_ref()
+                .is_some_and(|icon| icon.file().is_some());
+            if target == MediaSet::Own && declares_file {
+                if env_specific {
+                    config.envs.entry(env.to_string()).or_default().media.icon =
+                        Some(IconSetting::Removed);
+                } else {
+                    apply_media_path(
+                        &mut config.media.icon,
+                        &mut config.envs.entry(env.to_string()).or_default().media.icon,
+                        Some(IconSetting::Removed),
+                    );
+                }
+                println!("  icon = false written to the config");
+            }
+        }
+        IconPull::Skip(why) => {
+            println!("\n{} icon not pulled: {why}", "!".yellow());
         }
     }
 

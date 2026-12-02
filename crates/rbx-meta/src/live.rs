@@ -80,13 +80,16 @@ pub async fn compare(
         .as_ref()
         .and_then(|m| m.image_id)
         .filter(|_| env_lock.media.written_for.as_deref() == Some("own"));
-    if let Some(recorded) = recorded {
-        match client.get_place_icon().await {
+    match recorded {
+        Some(recorded) => match client.get_place_icon().await {
             Ok(live) => report.differences.extend(compare_icon(recorded, live)),
             Err(e) => report
                 .not_compared
                 .push(format!("media: icon, which could not be read ({e:#})")),
-        }
+        },
+        None => report
+            .not_compared
+            .push("media: icon, no own icon recorded".to_string()),
     }
     Ok(report)
 }

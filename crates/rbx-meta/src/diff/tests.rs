@@ -1014,6 +1014,18 @@ mod icon {
         .expect("plan");
         assert!(matches!(plan.icon, IconPlan::None));
     }
+
+    /// `false` reaches the experience's own icon only: a translation's is left.
+    #[test]
+    fn icon_false_leaves_a_translation_icon() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let removed = MediaConfig {
+            language_code: Some("fr_fr".into()),
+            ..declaring(IconSetting::Removed)
+        };
+        let plan = build_plan(&game(), &removed, &lock(), &recorded(7), dir.path()).expect("plan");
+        assert!(matches!(plan.icon, IconPlan::None));
+    }
 }
 
 // -----------------------------------------------------------------------
