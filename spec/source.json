@@ -1,7 +1,7 @@
 {
   "repository": "Roblox/creator-docs",
-  "commit": "92a113929b5d20df318f059f6b09ba32ee43b756",
-  "commit_date": "2026-12-02",
+  "commit": "15274606f14d3fdbd5536f1f482ab31ab2318a69",
+  "commit_date": "2026-12-05",
   "document": "content/en-us/reference/cloud/openapi.json",
   "vendored": "spec/openapi.json"
 }
