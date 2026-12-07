@@ -85,6 +85,10 @@ pub enum ImageCreator {
 struct Operation {
     #[serde(default)]
     path: Option<String>,
+    /// The bare id. The spec made it required on 2026-12-05 and `path`
+    /// nullable, so it is read when `path` is missing.
+    #[serde(default, rename = "operationId")]
+    operation_id: Option<String>,
     #[serde(default)]
     done: bool,
     #[serde(default)]
@@ -376,6 +380,8 @@ impl RbxClient {
             .path
             .as_deref()
             .and_then(|p| p.strip_prefix("operations/"))
+            .or(operation.operation_id.as_deref())
+            .filter(|id| !id.is_empty())
             .map(str::to_string)
         else {
             bail!("Roblox answered {what} with no operation to follow");
