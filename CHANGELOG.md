@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-07
+
 ### Fixed
 
 - **`rbx meta` follows an asset operation that comes without a `path`.** Roblox's spec of
@@ -19,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `asset:write`. Measured on 2026-12-07: a key holding only
   `universe-places:write` rolls a place back, and a key without it gets a 403
   naming that scope.
+
+### Security
+
+- `serde_json` 1.0.157, for RUSTSEC-2026-0649 (a `RawValue` deserialized from a map skipped JSON
+  validation) and RUSTSEC-2026-0650 (parsing untrusted input could overflow the stack).
 
 ## [0.22.0] - 2026-12-02
 
@@ -1739,7 +1746,8 @@ as. The cookie is never written to disk. See `docs/cookie.md`.
 documented field names and a `schema_version`. Ids are strings, prices are
 numbers, and an optional field is absent rather than null.
 
-[Unreleased]: https://github.com/rbx-forge/rbx-deploy/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/rbx-forge/rbx-deploy/compare/v0.22.1...HEAD
+[0.22.1]: https://github.com/rbx-forge/rbx-deploy/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.21.1...v0.22.0
 [0.21.1]: https://github.com/rbx-forge/rbx-deploy/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/rbx-forge/rbx-deploy/compare/v0.20.1...v0.21.0
