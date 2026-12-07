@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The docs name the right scope for `rbx place rollback`.** It is
+  `universe-places:write`, the scope an upload already needs, not
+  `asset:write`. Measured on 2026-12-07: a key holding only
+  `universe-places:write` rolls a place back, and a key without it gets a 403
+  naming that scope.
+
 ## [0.22.0] - 2026-12-02
 
 ### Upgrading
