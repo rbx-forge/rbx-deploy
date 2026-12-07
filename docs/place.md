@@ -268,5 +268,5 @@ rbx place upload --universe-id 9876543210 --place-id 123456789012345 --file buil
 | Upload, promote (write) | `universe-places:write` |
 | Download, promote (read) | `legacy-asset:manage` |
 | Versions, `--from-published`, `--from-saved`, `--published`, `--saved` | `asset:read` |
-| Rollback | `asset:write` |
+| Rollback | `universe-places:write` |
 | `places` | `universe:read` |
