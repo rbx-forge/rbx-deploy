@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`rbx meta` follows an asset operation that comes without a `path`.** Roblox's spec of
+  2026-12-05 makes `operationId` the required field of an Assets operation and `path` optional.
+  The icon and thumbnail upload read the id only from `path` and stopped with "no operation to
+  follow" without it; they now fall back to `operationId`. Not seen live yet.
+
 - **The docs name the right scope for `rbx place rollback`.** It is
   `universe-places:write`, the scope an upload already needs, not
   `asset:write`. Measured on 2026-12-07: a key holding only

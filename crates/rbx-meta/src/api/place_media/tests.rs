@@ -114,6 +114,39 @@ async fn an_upload_is_followed_to_its_asset_id() {
     );
 }
 
+/// The spec made `operationId` required and `path` nullable on 2026-12-05.
+/// Not seen live yet, so this is the shape the spec allows: no `path` at all.
+#[tokio::test]
+async fn an_operation_without_a_path_is_followed_by_its_id() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/assets/v1/assets"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "operationId": "xyz", "done": false
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/assets/v1/operations/xyz"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "operationId": "xyz", "done": true,
+            "response": { "assetId": "556" }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let image = client(&server)
+        .upload_image_asset(
+            &[1, 2, 3],
+            &ImageCreator::User("7".into()),
+            "Experience icon",
+        )
+        .await
+        .unwrap();
+    assert_eq!(image.id, 556);
+}
+
 #[tokio::test]
 async fn a_rejected_image_is_an_error() {
     let server = MockServer::start().await;
