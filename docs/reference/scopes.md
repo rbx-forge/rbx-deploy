@@ -14,7 +14,7 @@ What the Open Cloud API key needs for each command, gathered from the command pa
 | [`meta`](../meta.md) | none for the universe and the place: Roblox does not check `universe:read` or `universe.place:read` on those reads; `universe.thumbnail:read` for the Home Page thumbnails; `asset:read` for the experience's own icon, which `pull --accept-remote` and `rbx check` read | `universe:write`, `universe.place:write`; `legacy-universe:manage` for `visibility` public and private (no universe target: it covers every universe of the key's owner); `asset:write` for the experience's own icon and thumbnails, plus `asset:read`, with which `sync` reads the icon and the thumbnail list before writing them (so it sits in this column); `universe.thumbnail:write` for the Home Page thumbnails; a cookie for `limited`, an audience the key cannot change, and the fields Open Cloud does not expose |
 | [`config`](../config.md) | `universe:read` | `universe:write` |
 | [`rtbf`](../rtbf.md) | `universe:read` (check, pull), `universe-datastores.control:list` (verify) | `universe:write` (sync) |
-| [`shop`](../shop.md) | `game-pass:read`, `developer-product:read`, `legacy-badge:manage`; `legacy-asset:manage` for icons as stored | `game-pass:write`, `developer-product:write`, `legacy-universe.badge:write`, `legacy-universe.badge:manage-and-spend-robux` |
+| [`shop`](../shop.md) | `game-pass:read`, `developer-product:read`, `badge:read`; `legacy-asset:manage` for icons as stored | `game-pass:write`, `developer-product:write`, `legacy-universe.badge:write`, `legacy-universe.badge:manage-and-spend-robux` |
 | [`probe`](../probe.md) | whatever the path you call needs | |
 | [`completions`](../completions.md) | none | |
 

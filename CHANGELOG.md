@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`rbx shop` reads badges with `badge:read`.** Roblox's spec of 2026-12-08 puts the badge reads
+  under `badge:read`, and Roblox now refuses them with a 403 to a key without it, a key holding
+  `legacy-badge:manage` included. That stopped `shop pull`, `shop sync` and the shop drift check
+  at the badge listing, even in a project that declares no badge. The listing and the free badge
+  quota are sent with the key and name `badge:read` when refused; the docs named
+  `legacy-badge:manage`. Add `badge:read` to the keys that read a shop. Measured on 2026-12-09 on
+  a private universe.
+
+- **`rbx shop pull` lists disabled badges.** The keyed listing now returns them, with
+  `enabled = false`, so a disabled badge made by hand is adopted like an enabled one. The read of
+  a locked badge by id, kept for one the listing leaves out, is sent without a key: Roblox refuses
+  it to a `badge:read` narrowed to one universe, and answers it without one.
+
 ## [0.22.1] - 2026-12-07
 
 ### Fixed

@@ -34,9 +34,10 @@ pub(crate) fn pass_lock(pass: &GamePass, id: u64, prior: Option<&PassLock>) -> P
     }
 }
 
-/// A badge. `enabled_when_unsaid` is what an absent `enabled` means: the
-/// listing returns enabled badges only, and a badge fetched by id because the
-/// listing left it out is a disabled one.
+/// A badge. `enabled_when_unsaid` is what an absent `enabled` means. The
+/// keyed listing reports `enabled` for every badge, disabled ones included; a
+/// listing that leaves disabled badges out returns enabled ones only, and a
+/// badge fetched by id because the listing left it out is a disabled one.
 pub(crate) fn badge_lock(badge: &Badge, id: u64, enabled_when_unsaid: bool) -> BadgeLock {
     BadgeLock {
         id,

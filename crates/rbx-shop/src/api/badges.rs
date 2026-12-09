@@ -1,13 +1,20 @@
 use std::path::Path;
 
 use anyhow::Result;
-use rbx_core::api::{execute_create_with_retry_policy, execute_with_retry_policy};
+use rbx_core::api::{execute_create_with_retry_policy, execute_with_retry_policy, needs_scope};
 use reqwest::multipart;
 
 use super::models::{Badge, BadgeIconResponse, ListBadgesResponse};
 use super::{icon_part, RbxClient, WRITE_POLICY};
 
 impl RbxClient {
+    /// Every badge of the universe, disabled ones included.
+    ///
+    /// Sent with the key, which needs `badge:read`: since December 2026 Roblox
+    /// refuses a key without it, `legacy-badge:manage` included, with a 403.
+    /// Measured on a private universe on 2026-12-09, the keyed listing also
+    /// returns disabled badges, with `enabled: false`; without a key the same
+    /// listing leaves them out.
     pub async fn list_all_badges(&self, universe_id: u64) -> Result<Vec<Badge>> {
         let api_key = self.api_key_header()?.to_string();
         let mut all_badges = Vec::new();
@@ -36,7 +43,8 @@ impl RbxClient {
                     .send()
                     .await?)
             })
-            .await?;
+            .await
+            .map_err(|e| needs_scope(e, "badge:read", "the badge listing"))?;
 
             if let Some(data) = list.data {
                 all_badges.extend(data);
@@ -53,20 +61,15 @@ impl RbxClient {
 
     /// How many badges the universe can still create for free.
     ///
-    /// The body is a bare integer and the route takes no credential, so this
-    /// adds no scope to a key that syncs a shop.
+    /// The body is a bare integer. Sent with the key and `badge:read`, which
+    /// the listing already needs: the document stopped describing this route
+    /// as anonymous in December 2026, and a key without the scope is refused.
     pub async fn free_badge_quota(&self, universe_id: u64) -> Result<u64> {
+        let api_key = self.api_key_header()?.to_string();
         let url = {
             let badges = &self.hosts.badges;
             badges.join(&format!("/v1/universes/{}/free-badges-quota", universe_id))
         };
-
-        rbx_core::api::execute_json(|| async { Ok(self.client.get(&url).send().await?) }).await
-    }
-
-    pub async fn get_badge(&self, badge_id: u64) -> Result<Badge> {
-        let api_key = self.api_key_header()?.to_string();
-        let url = self.hosts.badges.join(&format!("/v1/badges/{}", badge_id));
 
         rbx_core::api::execute_json(|| async {
             Ok(self
@@ -77,6 +80,22 @@ impl RbxClient {
                 .await?)
         })
         .await
+        .map_err(|e| needs_scope(e, "badge:read", "the free badge quota"))
+    }
+
+    /// One badge by id, sent without a key.
+    ///
+    /// Only reached for a locked badge the keyed listing left out. A key is
+    /// worse than none here: this route refuses `badge:read` narrowed to a
+    /// universe ("Scope must be configured to allow all resources"), and
+    /// widening the key to every universe for this one fallback is not worth
+    /// it. Without a key it answered 200 for a disabled badge of a private
+    /// universe on 2026-12-09, and the document still describes it as
+    /// anonymous, which the spec drift check watches.
+    pub async fn get_badge(&self, badge_id: u64) -> Result<Badge> {
+        let url = self.hosts.badges.join(&format!("/v1/badges/{}", badge_id));
+
+        rbx_core::api::execute_json(|| async { Ok(self.client.get(&url).send().await?) }).await
     }
 
     pub async fn create_badge(
@@ -200,7 +219,7 @@ mod tests {
 
     use crate::api::RbxClient;
     use serde_json::json;
-    use wiremock::matchers::{method, path, query_param};
+    use wiremock::matchers::{header_exists, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     const UNIVERSE: u64 = 66778899001;
@@ -244,5 +263,60 @@ mod tests {
 
         assert_eq!(badges.len(), 2);
         assert_eq!(badges[1].name.as_deref(), Some("Second"));
+    }
+
+    /// Roblox answers a key without `badge:read` with a bare "Scope not
+    /// authorized.", which names no scope. The error has to name it.
+    #[tokio::test]
+    async fn a_refused_listing_names_badge_read() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/universes/{UNIVERSE}/badges")))
+            .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+                "errors": [{ "code": 0, "message": "Scope not authorized." }]
+            })))
+            .mount(&server)
+            .await;
+
+        let error = RbxClient::new(Some("test-key".into()), UNIVERSE, false)
+            .with_base_url(server.uri())
+            .list_all_badges(UNIVERSE)
+            .await
+            .unwrap_err();
+
+        assert!(format!("{error:#}").contains("`badge:read`"), "{error:#}");
+    }
+
+    /// The read by id refuses a `badge:read` narrowed to a universe, and
+    /// answers without a key: a key on this request turns a working read
+    /// into a 403.
+    #[tokio::test]
+    async fn a_badge_read_by_id_sends_no_key() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/badges/42"))
+            .and(header_exists("x-api-key"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+                "errors": [{ "code": 0, "message": "Scope must be configured to allow all resources." }]
+            })))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/badges/42"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "id": 42, "name": "Old", "enabled": false })),
+            )
+            .mount(&server)
+            .await;
+
+        let badge = RbxClient::new(Some("test-key".into()), UNIVERSE, false)
+            .with_base_url(server.uri())
+            .get_badge(42)
+            .await
+            .unwrap();
+
+        assert_eq!(badge.enabled, Some(false));
     }
 }

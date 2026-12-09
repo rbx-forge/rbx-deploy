@@ -89,6 +89,7 @@
 //! Do not hand-edit `spec/openapi.json`. The `update-openapi` workflow
 //! re-fetches it and updates `spec/source.json`. See `spec/NOTICE.md`.
 
+mod anonymous;
 mod bodies;
 mod configs;
 mod coverage;

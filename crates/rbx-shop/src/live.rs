@@ -92,20 +92,16 @@ pub(crate) async fn read(
     }
 
     if kinds.contains(&ResourceKind::Badge) {
-        for badge in client
-            .list_all_badges(env_lock.universe_id)
-            .await
-            .map_err(|e| needs_scope(e, "legacy-badge:manage", "the badge listing"))?
-        {
+        for badge in client.list_all_badges(env_lock.universe_id).await? {
             if let Some(id) = badge.id {
                 remote
                     .badges
                     .insert(id, crate::remote::badge_lock(&badge, id, true));
             }
         }
-        // Disabled badges are not listed. Read the locked ones the listing
-        // left out by id, as `pull` does, or every disabled badge would read
-        // as gone.
+        // The keyed listing includes disabled badges, so a locked badge it
+        // left out is normally gone. Read it by id anyway, as `pull` does,
+        // before reporting it as such.
         let listed: HashSet<u64> = remote.badges.keys().copied().collect();
         for locked in env_lock.badges.values() {
             if listed.contains(&locked.id) {
@@ -121,11 +117,10 @@ pub(crate) async fn read(
                 // Gone, which `compare_read` reports.
                 Err(error) if rbx_core::api::is_api_status(&error, StatusCode::NOT_FOUND) => {}
                 Err(error) => {
-                    return Err(needs_scope(
-                        error,
-                        "legacy-badge:manage",
-                        "a disabled badge read",
-                    ))
+                    return Err(error.context(format!(
+                        "could not read badge {}, which the listing left out",
+                        locked.id
+                    )))
                 }
             }
         }

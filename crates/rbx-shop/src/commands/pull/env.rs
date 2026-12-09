@@ -200,8 +200,10 @@ pub(super) async fn pull_one_env(
         badge_locks.insert(key, crate::remote::badge_lock(badge, id, true));
     }
 
-    // Disabled badges aren't returned by the list endpoint since Aug 2024.
-    // Fetch them individually so they don't appear as "removed".
+    // The keyed listing returns disabled badges too (measured 2026-12-09), so
+    // a locked badge missing from it is normally gone. Fetch it by id before
+    // letting it fall out of the lockfile: an unkeyed listing, as Roblox has
+    // served before, leaves disabled badges out.
     for (key, old_lock) in &old_env_lock.badges {
         if !seen_badge_ids.contains(&old_lock.id) {
             match client.get_badge(old_lock.id).await {
