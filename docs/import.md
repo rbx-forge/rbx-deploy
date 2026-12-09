@@ -58,6 +58,6 @@ Listed at the end of every run:
 | --- | --- |
 | Universe | none: Roblox does not check `universe:read` on this read |
 | Places | none (the listing is public) |
-| Shop | `game-pass:read`, `developer-product:read`, `legacy-badge:manage`; `legacy-asset:manage` for icons as stored |
+| Shop | `game-pass:read`, `developer-product:read`, `badge:read`; `legacy-asset:manage` for icons as stored |
 | Meta | as for [`meta`](meta.md#required-api-scopes), whose universe and place reads Roblox does not check |
 | Config | `universe:read` |

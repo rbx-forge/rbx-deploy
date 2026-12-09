@@ -313,7 +313,7 @@ rbx shop show --flat           # one list with a type column
 | --- | --- |
 | Passes | `game-pass:read`, `game-pass:write` |
 | Products | `developer-product:read`, `developer-product:write` |
-| Badges | `legacy-badge:manage` to read; `legacy-universe.badge:write` and `legacy-universe.badge:manage-and-spend-robux` to create |
+| Badges | `badge:read` to list them and to read the free badge quota (Roblox refuses `legacy-badge:manage` there); `legacy-universe.badge:write` and `legacy-universe.badge:manage-and-spend-robux` to create |
 | Icons | `legacy-asset:manage` to download them as stored; without it, a rescaled copy from the public thumbnail service |
 | Badge payer | none: Roblox does not check `universe:read` on the universe read; a failed read falls back to `[owner]` |
 
