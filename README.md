@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> **Development has moved to [rbx-forge/kaji](https://github.com/rbx-forge/kaji/tree/main/tools/rbx-deploy).** This repository is archived. Its releases and documentation stay online, so existing installs and links keep working; new releases are published from kaji.
+
 # rbx-deploy
 
 Declarative Roblox Open Cloud CLI. You write the desired state of an experience into TOML files you commit, and `rbx` reconciles Roblox to match them: diffable, reviewable, safe to run on every push.
